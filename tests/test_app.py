@@ -2408,7 +2408,7 @@ async def test_handle_add_equity_mutation_error_shows_error_bar(
             "asset_type": None,
             "external_id": None,
         }
-        with patch("stonks_cli.app.app_actions.add_equity", return_value="bad input"):
+        with patch("stonks_cli.app_actions.add_equity", return_value="bad input"):
             app._handle_add(0, app_actions.add_equity, result)
         await pilot.pause()
         err = app.query_one("#error", Static)
@@ -2424,7 +2424,7 @@ async def test_handle_add_cash_mutation_error_shows_error_bar(
 
     async with app.run_test() as pilot:
         await pilot.pause()
-        with patch("stonks_cli.app.app_actions.add_cash", return_value="bad cash"):
+        with patch("stonks_cli.app_actions.add_cash", return_value="bad cash"):
             app._handle_add(
                 0, app_actions.add_cash, {"currency": "EUR", "amount": 100.0}
             )

@@ -15,6 +15,7 @@ from textual.css.query import NoMatches
 from textual.widgets import DataTable
 
 from stonks_cli import app_actions
+from stonks_cli.dto import CashResult, EquityResult, WatchResult
 from stonks_cli.forms import (
     CashFormScreen,
     ConfirmScreen,
@@ -22,7 +23,7 @@ from stonks_cli.forms import (
     TypeSelectScreen,
     WatchFormScreen,
 )
-from stonks_cli.models import Portfolio
+from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowKind, RowMeta
 from stonks_cli.storage import PortfolioConflictError, PortfolioStore
 from stonks_cli.widgets import TOTAL_ROW_KEY, PortfolioTableWidget
@@ -231,3 +232,131 @@ class PortfolioActionsMixin(_AppBase):
             if widget.query_one(DataTable) is table:
                 return widget.get_row_meta()
         return None
+
+    def _handle_edit_cash(
+        self,
+        portfolio: Portfolio,
+        idx: int,
+        cash_pos: CashPosition,
+        result: CashResult | None,
+    ) -> None:
+        if result is None:
+            return
+        err = app_actions.edit_cash(portfolio, cash_pos, result)
+        if not self._show_mutation_error(err):
+            return
+        self._save_and_refresh(idx)
+
+    def _handle_edit_watch(
+        self,
+        portfolio: Portfolio,
+        idx: int,
+        old_item: WatchlistItem,
+        result: WatchResult | None,
+    ) -> None:
+        if result is None:
+            return
+        err = app_actions.edit_watch(portfolio, old_item, result)
+        if not self._show_mutation_error(err):
+            return
+        self._save_and_refresh(idx)
+
+    def _handle_edit_position(
+        self,
+        portfolio: Portfolio,
+        idx: int,
+        pos: Position,
+        result: EquityResult | None,
+    ) -> None:
+        if result is None:
+            return
+        err = app_actions.edit_position(portfolio, pos, result)
+        if not self._show_mutation_error(err):
+            return
+        self._save_and_refresh(idx)
+
+    def _edit_cash(
+        self, portfolio: Portfolio, idx: int, pname: str, cash_pos: CashPosition
+    ) -> None:
+        """Push the cash-edit form and apply the result."""
+        self.push_screen(
+            CashFormScreen(
+                title=f"[{pname}] Edit Cash Position",
+                currency=cash_pos.currency,
+                amount=str(cash_pos.amount),
+            ),
+            partial(self._handle_edit_cash, portfolio, idx, cash_pos),
+        )
+
+    def _edit_watch(
+        self, portfolio: Portfolio, idx: int, pname: str, old_item: WatchlistItem
+    ) -> None:
+        """Push the watchlist-edit form and apply the result."""
+        self.push_screen(
+            WatchFormScreen(
+                title=f"[{pname}] Edit Watch Item",
+                symbol=old_item.symbol,
+                asset_type=old_item.asset_type,
+                external_id=old_item.external_id or "",
+            ),
+            partial(self._handle_edit_watch, portfolio, idx, old_item),
+        )
+
+    def _edit_position(
+        self, portfolio: Portfolio, idx: int, pname: str, pos: Position
+    ) -> None:
+        """Push the equity-edit form and apply the result."""
+        self.push_screen(
+            EquityFormScreen(
+                title=f"[{pname}] Edit Equity Position",
+                symbol=pos.symbol,
+                qty=str(pos.quantity),
+                avg_cost=str(pos.avg_cost),
+                currency=pos.currency,
+                asset_type=pos.asset_type,
+                external_id=pos.external_id or "",
+                bond=pos.bond,
+            ),
+            partial(self._handle_edit_position, portfolio, idx, pos),
+        )
+
+    def _dispatch_edit_cash(
+        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
+    ) -> None:
+        cash_pos = portfolio.get_cash(identifier)
+        if cash_pos is None:
+            return
+        self._edit_cash(portfolio, idx, pname, cash_pos)
+
+    def _dispatch_edit_watch(
+        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
+    ) -> None:
+        old_item = app_actions.watch_item(portfolio, identifier)
+        if old_item is None:
+            logger.warning("Could not find watchlist item %s to edit", identifier)
+            return
+        self._edit_watch(portfolio, idx, pname, old_item)
+
+    def _dispatch_edit_position(
+        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
+    ) -> None:
+        pos = portfolio.get_position(identifier)
+        if pos is None:
+            return
+        self._edit_position(portfolio, idx, pname, pos)
+
+    def _dispatch_edit_selection(self, selection: _ActiveSelection) -> None:
+        """Open the correct edit flow for the selected row."""
+        portfolio, idx, pname, meta = selection
+        handlers: dict[RowKind, Callable[[Portfolio, int, str, str], None]] = {
+            RowKind.CASH: self._dispatch_edit_cash,
+            RowKind.WATCHLIST: self._dispatch_edit_watch,
+            RowKind.POSITION: self._dispatch_edit_position,
+        }
+        handlers[meta.kind](portfolio, idx, pname, meta.symbol)
+
+    def action_edit(self) -> None:
+        selection = self._get_active_selection()
+        if selection is None:
+            return
+        self._dispatch_edit_selection(selection)
