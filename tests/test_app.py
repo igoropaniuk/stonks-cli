@@ -2803,7 +2803,7 @@ async def test_combined_total_widget_renders_na_on_missing_price(
 async def test_news_headline_with_brackets_is_not_parsed_as_markup() -> None:
     """A headline like "[Update] Apple beats" must keep its bracketed word;
     rendering it as markup silently dropped "[Update]"."""
-    from stonks_cli.app import NewsItemRow
+    from stonks_cli.widgets import NewsItemRow
 
     item = NewsItem(
         headline="[Update] Apple beats [/] estimates",
