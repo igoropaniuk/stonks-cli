@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a market-value-only Total line, so both views agree.
 - Requires yfinance 1.9 or newer, which fetches ticker news through Yahoo's
   current API again.
+- Internal refactor: `app.py` split into `widgets.py` (portfolio table, news
+  feed, footer), `actions.py` (the add, edit, remove, chart, backtest and
+  detail flows) and the app itself, which keeps layout and refresh.
 
 ### Fixed
 
