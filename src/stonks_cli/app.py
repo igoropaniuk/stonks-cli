@@ -17,7 +17,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.css.query import NoMatches
-from textual.widgets import DataTable, Footer, Header, Label, Static
+from textual.widgets import DataTable, Header, Label, Static
 
 from stonks_cli import app_actions
 from stonks_cli.detail import StockDetailScreen
@@ -43,7 +43,12 @@ from stonks_cli.models import (
 from stonks_cli.news_fetcher import NewsFetcher, NewsItem
 from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowKind, RowMeta
 from stonks_cli.storage import PortfolioConflictError, PortfolioStore
-from stonks_cli.widgets import TOTAL_ROW_KEY, NewsFeedWidget, PortfolioTableWidget
+from stonks_cli.widgets import (
+    TOTAL_ROW_KEY,
+    FooterWithTotal,
+    NewsFeedWidget,
+    PortfolioTableWidget,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,92 +59,6 @@ NEWS_HISTORY_LIMIT: int = 100
 _AddFormFactory = Callable[[], Any]
 _ActiveSelection = tuple[Portfolio, int, str, RowMeta]
 _ScreenCallback = Callable[[Any], None]
-
-
-class _FooterWithTotal(Footer):
-    """``Footer`` subclass that injects a ``Total all portfolios`` label
-    just left of the command-palette indicator.
-
-    Multiple ``dock: right`` widgets in Textual all anchor to the same
-    right edge and overlap, so we can't simply yield a second
-    ``dock: right`` Static after the palette and expect them to stack.
-    Instead we ``dock: right`` the label and offset it leftwards by
-    ``margin-right`` equal to the rendered palette width plus a small
-    gap, putting it visually just to the left of ``^palette``.
-
-    When ``show_total`` is False the label is mounted with the
-    ``-hidden`` class so the DOM is identical between single- and
-    multi-portfolio modes; only its ``display`` flips.
-
-    Footer triggers a ``recompose`` once its ``_bindings_ready`` reactive
-    flips, which wipes any children the previous ``compose`` yielded
-    (including ours).  We cache the most recent renderable on the
-    instance so each recompose re-creates the Static with the value the
-    app last set via :meth:`set_total_renderable`, rather than flashing
-    back to empty between recompose and the next price refresh.
-    """
-
-    # The command-palette FooterKey renders with ``dock: right`` and a
-    # vertical-key border on the left.  Its width is the key glyph + label
-    # padding -- empirically ~12 cells in the default theme.  We clear it
-    # plus a 2-cell gap so the total doesn't visually collide with the
-    # palette border.
-    _PALETTE_GAP = 14
-
-    # A CSS class is used rather than a fixed ``id`` because Footer's
-    # ``_bindings_ready`` reactive triggers a ``recompose`` (and pushing
-    # another screen on top does too).  Textual's recompose asynchronously
-    # removes children before mounting fresh ones, but on Windows the
-    # removal hasn't always settled by the time ``mount_all`` runs, so a
-    # widget with a fixed ID gets reported as a duplicate and the whole
-    # screen push aborts.  Querying by class is collision-free.
-    _TOTAL_CLASS = "combined-total"
-
-    DEFAULT_CSS = f"""
-    _FooterWithTotal Static.{_TOTAL_CLASS} {{
-        dock: right;
-        width: auto;
-        padding: 0 1;
-        margin-right: {_PALETTE_GAP};
-        color: $accent;
-        text-style: bold;
-    }}
-    _FooterWithTotal Static.{_TOTAL_CLASS}.-hidden {{
-        display: none;
-    }}
-    """
-
-    def __init__(self, *, show_total: bool, **kw: Any) -> None:
-        super().__init__(**kw)
-        self._show_total = show_total
-        self._cached_renderable: Text | str = ""
-
-    def compose(self) -> ComposeResult:
-        yield from super().compose()
-        classes = self._TOTAL_CLASS
-        if not self._show_total:
-            classes += " -hidden"
-        yield Static(self._cached_renderable, classes=classes)
-
-    def set_total_renderable(self, renderable: Text | str) -> None:
-        """Update the cached label and any live Static instance.
-
-        Called by the app each time per-portfolio totals are refreshed.
-        Caching on the instance means the next recompose (triggered by
-        ``Footer`` itself when its bindings settle, or by a screen push
-        on top of the portfolio screen) re-creates the Static with the
-        latest value.
-
-        Iterates over ``query`` rather than calling ``query_one`` because
-        during recompose the old Static is briefly still in the DOM while
-        the new one mounts: ``query_one`` would raise ``TooManyMatches``
-        in that window.  Iteration covers 0, 1, or N matches without an
-        exception; if the Static isn't mounted yet the cached value is
-        picked up by the next ``compose``.
-        """
-        self._cached_renderable = renderable
-        for widget in self.query(f".{self._TOTAL_CLASS}").results(Static):
-            widget.update(renderable)
 
 
 class PortfolioApp(ThreadGuardMixin, App[None]):
@@ -227,7 +146,7 @@ class PortfolioApp(ThreadGuardMixin, App[None]):
         # just duplicate the per-portfolio TOTAL row.  We always mount it
         # so the footer layout doesn't shift; visibility is toggled via the
         # ``-hidden`` class on the Static inside.
-        yield _FooterWithTotal(
+        yield FooterWithTotal(
             show_total=len(self.portfolios) > 1,
         )
 
@@ -747,14 +666,14 @@ class PortfolioApp(ThreadGuardMixin, App[None]):
     def _update_combined_total(self) -> None:
         """Refresh the aggregate "Total all portfolios" label in the footer.
 
-        Goes through ``_FooterWithTotal.set_total_renderable`` rather than
+        Goes through ``FooterWithTotal.set_total_renderable`` rather than
         updating the Static directly so the value survives the Footer's
         post-``_bindings_ready`` recompose -- without the cache, the
         label would flash to empty between recompose and the next price
         refresh.
         """
         try:
-            footer = self.query_one(_FooterWithTotal)
+            footer = self.query_one(FooterWithTotal)
         except NoMatches:
             return
         total, base = combined_portfolio_total(

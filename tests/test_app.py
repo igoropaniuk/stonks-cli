@@ -9,7 +9,7 @@ from textual.css.query import NoMatches, TooManyMatches
 from textual.widgets import Button, DataTable, Input, Label, Static
 
 from stonks_cli import app_actions
-from stonks_cli.app import PortfolioApp, _FooterWithTotal
+from stonks_cli.app import PortfolioApp
 from stonks_cli.forms import (
     CashFormScreen,
     ConfirmScreen,
@@ -21,7 +21,7 @@ from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import TABLE_COLUMNS
-from stonks_cli.widgets import PortfolioTableWidget
+from stonks_cli.widgets import FooterWithTotal, PortfolioTableWidget
 
 # Capture before autouse fixture in conftest.py replaces it with a lambda
 _REAL_REFRESH_PRICES = PortfolioApp.__dict__["_refresh_prices"]
@@ -2719,10 +2719,10 @@ async def _combined_total(app: PortfolioApp, pilot, attempts: int = 50) -> Stati
     twice (``TooManyMatches``).  Keep yielding to the event loop until
     exactly one instance exists.
     """
-    footer = app.query_one(_FooterWithTotal)
+    footer = app.query_one(FooterWithTotal)
     for _ in range(attempts):
         try:
-            return footer.query_one(f".{_FooterWithTotal._TOTAL_CLASS}", Static)
+            return footer.query_one(f".{FooterWithTotal._TOTAL_CLASS}", Static)
         except (NoMatches, TooManyMatches):
             await pilot.pause()
     raise AssertionError("combined-total label never settled in the footer")
