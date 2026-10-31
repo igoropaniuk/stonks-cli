@@ -7,7 +7,6 @@ import sys
 import threading
 import webbrowser
 from collections import deque
-from collections.abc import Callable
 from functools import partial
 
 from rich.text import Text
@@ -18,26 +17,14 @@ from textual.containers import Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Header, Label, Static
 
-from stonks_cli import app_actions
 from stonks_cli.actions import PortfolioActionsMixin
 from stonks_cli.detail import StockDetailScreen
-from stonks_cli.dto import BacktestConfig, CashResult, EquityResult, WatchResult
-from stonks_cli.forms import (
-    BacktestFormScreen,
-    CashFormScreen,
-    EquityFormScreen,
-    WatchFormScreen,
-)
+from stonks_cli.dto import BacktestConfig
+from stonks_cli.forms import BacktestFormScreen
 from stonks_cli.helpers import ThreadGuardMixin
 from stonks_cli.logviewer import LogViewerScreen
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
-from stonks_cli.models import (
-    CashPosition,
-    Portfolio,
-    Position,
-    WatchlistItem,
-    combined_portfolio_total,
-)
+from stonks_cli.models import Portfolio, Position, combined_portfolio_total
 from stonks_cli.news_fetcher import NewsFetcher, NewsItem
 from stonks_cli.portfolio_table import RowKind, RowMeta
 from stonks_cli.storage import PortfolioStore
@@ -52,8 +39,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_REFRESH_INTERVAL: float = 60.0
 NEWS_HISTORY_LIMIT: int = 100
-
-_ActiveSelection = tuple[Portfolio, int, str, RowMeta]
 
 
 class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
@@ -153,7 +138,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         self.set_interval(self.refresh_interval, self._refresh_news)
 
     # ------------------------------------------------------------------
-    # Portfolio editing helpers
+    # Error bar
     # ------------------------------------------------------------------
 
     def _show_error(self, msg: str) -> None:
@@ -167,134 +152,6 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
             widget.add_class("visible")
         else:
             widget.remove_class("visible")
-
-    def _handle_edit_cash(
-        self,
-        portfolio: Portfolio,
-        idx: int,
-        cash_pos: CashPosition,
-        result: CashResult | None,
-    ) -> None:
-        if result is None:
-            return
-        err = app_actions.edit_cash(portfolio, cash_pos, result)
-        if not self._show_mutation_error(err):
-            return
-        self._save_and_refresh(idx)
-
-    def _handle_edit_watch(
-        self,
-        portfolio: Portfolio,
-        idx: int,
-        old_item: WatchlistItem,
-        result: WatchResult | None,
-    ) -> None:
-        if result is None:
-            return
-        err = app_actions.edit_watch(portfolio, old_item, result)
-        if not self._show_mutation_error(err):
-            return
-        self._save_and_refresh(idx)
-
-    def _handle_edit_position(
-        self,
-        portfolio: Portfolio,
-        idx: int,
-        pos: Position,
-        result: EquityResult | None,
-    ) -> None:
-        if result is None:
-            return
-        err = app_actions.edit_position(portfolio, pos, result)
-        if not self._show_mutation_error(err):
-            return
-        self._save_and_refresh(idx)
-
-    def _edit_cash(
-        self, portfolio: Portfolio, idx: int, pname: str, cash_pos: CashPosition
-    ) -> None:
-        """Push the cash-edit form and apply the result."""
-        self.push_screen(
-            CashFormScreen(
-                title=f"[{pname}] Edit Cash Position",
-                currency=cash_pos.currency,
-                amount=str(cash_pos.amount),
-            ),
-            partial(self._handle_edit_cash, portfolio, idx, cash_pos),
-        )
-
-    def _edit_watch(
-        self, portfolio: Portfolio, idx: int, pname: str, old_item: WatchlistItem
-    ) -> None:
-        """Push the watchlist-edit form and apply the result."""
-        self.push_screen(
-            WatchFormScreen(
-                title=f"[{pname}] Edit Watch Item",
-                symbol=old_item.symbol,
-                asset_type=old_item.asset_type,
-                external_id=old_item.external_id or "",
-            ),
-            partial(self._handle_edit_watch, portfolio, idx, old_item),
-        )
-
-    def _edit_position(
-        self, portfolio: Portfolio, idx: int, pname: str, pos: Position
-    ) -> None:
-        """Push the equity-edit form and apply the result."""
-        self.push_screen(
-            EquityFormScreen(
-                title=f"[{pname}] Edit Equity Position",
-                symbol=pos.symbol,
-                qty=str(pos.quantity),
-                avg_cost=str(pos.avg_cost),
-                currency=pos.currency,
-                asset_type=pos.asset_type,
-                external_id=pos.external_id or "",
-                bond=pos.bond,
-            ),
-            partial(self._handle_edit_position, portfolio, idx, pos),
-        )
-
-    def _dispatch_edit_cash(
-        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
-    ) -> None:
-        cash_pos = portfolio.get_cash(identifier)
-        if cash_pos is None:
-            return
-        self._edit_cash(portfolio, idx, pname, cash_pos)
-
-    def _dispatch_edit_watch(
-        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
-    ) -> None:
-        old_item = app_actions.watch_item(portfolio, identifier)
-        if old_item is None:
-            logger.warning("Could not find watchlist item %s to edit", identifier)
-            return
-        self._edit_watch(portfolio, idx, pname, old_item)
-
-    def _dispatch_edit_position(
-        self, portfolio: Portfolio, idx: int, pname: str, identifier: str
-    ) -> None:
-        pos = portfolio.get_position(identifier)
-        if pos is None:
-            return
-        self._edit_position(portfolio, idx, pname, pos)
-
-    def _dispatch_edit_selection(self, selection: _ActiveSelection) -> None:
-        """Open the correct edit flow for the selected row."""
-        portfolio, idx, pname, meta = selection
-        handlers: dict[RowKind, Callable[[Portfolio, int, str, str], None]] = {
-            RowKind.CASH: self._dispatch_edit_cash,
-            RowKind.WATCHLIST: self._dispatch_edit_watch,
-            RowKind.POSITION: self._dispatch_edit_position,
-        }
-        handlers[meta.kind](portfolio, idx, pname, meta.symbol)
-
-    def action_edit(self) -> None:
-        selection = self._get_active_selection()
-        if selection is None:
-            return
-        self._dispatch_edit_selection(selection)
 
     # ------------------------------------------------------------------
     # Log viewer
