@@ -9,7 +9,7 @@ from textual.css.query import NoMatches, TooManyMatches
 from textual.widgets import Button, DataTable, Input, Label, Static
 
 from stonks_cli import app_actions
-from stonks_cli.app import PortfolioApp, PortfolioTableWidget, _FooterWithTotal
+from stonks_cli.app import PortfolioApp, _FooterWithTotal
 from stonks_cli.forms import (
     CashFormScreen,
     ConfirmScreen,
@@ -21,6 +21,7 @@ from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import TABLE_COLUMNS
+from stonks_cli.widgets import PortfolioTableWidget
 
 # Capture before autouse fixture in conftest.py replaces it with a lambda
 _REAL_REFRESH_PRICES = PortfolioApp.__dict__["_refresh_prices"]
