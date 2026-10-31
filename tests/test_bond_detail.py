@@ -288,7 +288,7 @@ async def test_bond_row_shows_source_and_value() -> None:
 @pytest.mark.parametrize("key", ["f", "enter"])
 async def test_detail_key_opens_bond_screen(key: str) -> None:
     app = _bond_app(Portfolio(positions=[_bond_position()]))
-    with patch("stonks_cli.app.StockDetailScreen") as stock_detail:
+    with patch("stonks_cli.actions.StockDetailScreen") as stock_detail:
         async with app.run_test() as pilot:
             await pilot.pause()
             app.query_one(DataTable).focus()

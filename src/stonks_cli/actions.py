@@ -15,18 +15,22 @@ from textual.css.query import NoMatches
 from textual.widgets import DataTable
 
 from stonks_cli import app_actions
-from stonks_cli.dto import CashResult, EquityResult, WatchResult
+from stonks_cli.detail import StockDetailScreen
+from stonks_cli.dto import BacktestConfig, CashResult, EquityResult, WatchResult
 from stonks_cli.forms import (
+    BacktestFormScreen,
     CashFormScreen,
     ConfirmScreen,
     EquityFormScreen,
     TypeSelectScreen,
     WatchFormScreen,
 )
+from stonks_cli.logviewer import LogViewerScreen
+from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowKind, RowMeta
 from stonks_cli.storage import PortfolioConflictError, PortfolioStore
-from stonks_cli.widgets import TOTAL_ROW_KEY, PortfolioTableWidget
+from stonks_cli.widgets import TOTAL_ROW_KEY, NewsFeedWidget, PortfolioTableWidget
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +55,7 @@ class PortfolioActionsMixin(_AppBase):
 
     portfolios: list[Portfolio]
     stores: list[PortfolioStore]
+    _snap: MarketSnapshot
 
     if TYPE_CHECKING:
 
@@ -360,3 +365,96 @@ class PortfolioActionsMixin(_AppBase):
         if selection is None:
             return
         self._dispatch_edit_selection(selection)
+
+    def action_view_logs(self) -> None:
+        self.push_screen(LogViewerScreen())
+
+    def action_toggle_news(self) -> None:
+        try:
+            widget = self.query_one(NewsFeedWidget)
+            widget.display = not widget.display
+        except NoMatches:
+            pass
+
+    def action_chart(self) -> None:
+        """Open a candlestick chart for the currently selected symbol
+        or the portfolio on TOTAL.
+        """
+        active = self._get_active_table_and_index()
+        if active is not None and self._total_row_selected(active[0]):
+            from stonks_cli.history_screen import PortfolioHistoryScreen
+
+            self.push_screen(PortfolioHistoryScreen(self.portfolios[active[1]]))
+            return
+        selection = self._get_active_selection()
+        if selection is None:
+            return
+        portfolio, _, _, meta = selection
+        if meta.kind == RowKind.CASH:
+            return
+        if self._bond_position(portfolio, meta) is not None:
+            self.notify(
+                "Charts aren't available for bonds. Press f for bond details.",
+                severity="warning",
+            )
+            return
+        from stonks_cli.chart import CandleChartScreen
+
+        self.push_screen(CandleChartScreen(meta.symbol))
+
+    def action_backtest(self) -> None:
+        """Open the backtest configuration form for the active portfolio."""
+        active = self._get_active_table_and_index()
+        if active is None:
+            return
+        _, idx = active
+        portfolio = self.portfolios[idx]
+        if not portfolio.positions:
+            self._show_error("No equity positions to backtest")
+            return
+        pname = self._pname(idx)
+        self.push_screen(
+            BacktestFormScreen(title=f"[{pname}] Backtest Configuration"),
+            partial(self._handle_backtest_config, idx),
+        )
+
+    def _handle_backtest_config(self, idx: int, config: BacktestConfig | None) -> None:
+        if config is None:
+            return
+        from stonks_cli.backtest_detail import BacktestScreen
+
+        self.push_screen(BacktestScreen(self.portfolios[idx], config))
+
+    def action_financials(self) -> None:
+        selection = self._get_active_selection()
+        if selection is None:
+            return
+        portfolio, _, _, meta = selection
+        self._open_detail(portfolio, meta)
+
+    def on_portfolio_table_widget_row_selected(
+        self, event: PortfolioTableWidget.RowSelected
+    ) -> None:
+        self._open_detail(event.portfolio, event.meta)
+
+    @staticmethod
+    def _bond_position(portfolio: Portfolio | None, meta: RowMeta) -> Position | None:
+        """Return the bond position behind *meta*, or None if it isn't one."""
+        if portfolio is None or meta.kind != RowKind.POSITION:
+            return None
+        pos = portfolio.get_position(meta.symbol)
+        return pos if pos is not None and pos.is_bond else None
+
+    def _open_detail(self, portfolio: Portfolio | None, meta: RowMeta) -> None:
+        """Open the bond or stock detail screen for the selected row."""
+        if meta.kind == RowKind.CASH:
+            return
+        bond_pos = self._bond_position(portfolio, meta)
+        if bond_pos is not None:
+            from stonks_cli.bond_detail import BondDetailScreen
+
+            self.push_screen(
+                BondDetailScreen(bond_pos, self._snap.bond_quotes.get(bond_pos.symbol))
+            )
+            return
+        self.push_screen(StockDetailScreen(meta.symbol))
