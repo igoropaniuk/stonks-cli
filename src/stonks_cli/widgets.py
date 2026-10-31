@@ -1,12 +1,15 @@
 """Widgets that make up the portfolio screen."""
 
+from typing import Any
+
+from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widget import Widget
-from textual.widgets import DataTable, Static
+from textual.widgets import DataTable, Footer, Static
 
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import Portfolio, portfolio_totals
@@ -361,3 +364,89 @@ class NewsItemRow(Horizontal):
 
     def on_click(self) -> None:
         self.post_message(self.Selected(self._index))
+
+
+class FooterWithTotal(Footer):
+    """``Footer`` subclass that injects a ``Total all portfolios`` label
+    just left of the command-palette indicator.
+
+    Multiple ``dock: right`` widgets in Textual all anchor to the same
+    right edge and overlap, so we can't simply yield a second
+    ``dock: right`` Static after the palette and expect them to stack.
+    Instead we ``dock: right`` the label and offset it leftwards by
+    ``margin-right`` equal to the rendered palette width plus a small
+    gap, putting it visually just to the left of ``^palette``.
+
+    When ``show_total`` is False the label is mounted with the
+    ``-hidden`` class so the DOM is identical between single- and
+    multi-portfolio modes; only its ``display`` flips.
+
+    Footer triggers a ``recompose`` once its ``_bindings_ready`` reactive
+    flips, which wipes any children the previous ``compose`` yielded
+    (including ours).  We cache the most recent renderable on the
+    instance so each recompose re-creates the Static with the value the
+    app last set via :meth:`set_total_renderable`, rather than flashing
+    back to empty between recompose and the next price refresh.
+    """
+
+    # The command-palette FooterKey renders with ``dock: right`` and a
+    # vertical-key border on the left.  Its width is the key glyph + label
+    # padding -- empirically ~12 cells in the default theme.  We clear it
+    # plus a 2-cell gap so the total doesn't visually collide with the
+    # palette border.
+    _PALETTE_GAP = 14
+
+    # A CSS class is used rather than a fixed ``id`` because Footer's
+    # ``_bindings_ready`` reactive triggers a ``recompose`` (and pushing
+    # another screen on top does too).  Textual's recompose asynchronously
+    # removes children before mounting fresh ones, but on Windows the
+    # removal hasn't always settled by the time ``mount_all`` runs, so a
+    # widget with a fixed ID gets reported as a duplicate and the whole
+    # screen push aborts.  Querying by class is collision-free.
+    _TOTAL_CLASS = "combined-total"
+
+    DEFAULT_CSS = f"""
+    FooterWithTotal Static.{_TOTAL_CLASS} {{
+        dock: right;
+        width: auto;
+        padding: 0 1;
+        margin-right: {_PALETTE_GAP};
+        color: $accent;
+        text-style: bold;
+    }}
+    FooterWithTotal Static.{_TOTAL_CLASS}.-hidden {{
+        display: none;
+    }}
+    """
+
+    def __init__(self, *, show_total: bool, **kw: Any) -> None:
+        super().__init__(**kw)
+        self._show_total = show_total
+        self._cached_renderable: Text | str = ""
+
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        classes = self._TOTAL_CLASS
+        if not self._show_total:
+            classes += " -hidden"
+        yield Static(self._cached_renderable, classes=classes)
+
+    def set_total_renderable(self, renderable: Text | str) -> None:
+        """Update the cached label and any live Static instance.
+
+        Called by the app each time per-portfolio totals are refreshed.
+        Caching on the instance means the next recompose (triggered by
+        ``Footer`` itself when its bindings settle, or by a screen push
+        on top of the portfolio screen) re-creates the Static with the
+        latest value.
+
+        Iterates over ``query`` rather than calling ``query_one`` because
+        during recompose the old Static is briefly still in the DOM while
+        the new one mounts: ``query_one`` would raise ``TooManyMatches``
+        in that window.  Iteration covers 0, 1, or N matches without an
+        exception; if the Static isn't mounted yet the cached value is
+        picked up by the next ``compose``.
+        """
+        self._cached_renderable = renderable
+        for widget in self.query(f".{self._TOTAL_CLASS}").results(Static):
+            widget.update(renderable)
