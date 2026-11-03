@@ -8,6 +8,8 @@ from datetime import datetime
 
 import yfinance as yf
 
+from stonks_cli.yf_session import yf_session
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,8 +146,8 @@ def _calc_performance(
     }
     result: dict[str, tuple[str, str]] = {}
     try:
-        stock_ticker = yf.Ticker(symbol)
-        sp_ticker = yf.Ticker("^GSPC")
+        stock_ticker = yf.Ticker(symbol, session=yf_session())
+        sp_ticker = yf.Ticker("^GSPC", session=yf_session())
         for label, period in periods.items():
             stock_hist = stock_ticker.history(period=period)
             sp_hist = sp_ticker.history(period=period)
@@ -417,7 +419,7 @@ class StockDetailFetcher:
 
     def fetch_stock_detail(self, symbol: str) -> StockDetail:
         """Fetch comprehensive detail for a single ticker."""
-        t = yf.Ticker(symbol.upper())
+        t = yf.Ticker(symbol.upper(), session=yf_session())
         info = t.info if isinstance(t.info, dict) else {}
 
         performance = _calc_performance(symbol.upper())

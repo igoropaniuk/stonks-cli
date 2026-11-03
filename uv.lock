@@ -1570,6 +1570,7 @@ version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
+    { name = "curl-cffi" },
     { name = "exchange-calendars" },
     { name = "httpx" },
     { name = "pandas" },
@@ -1596,6 +1597,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.0.0,<9" },
+    { name = "curl-cffi", specifier = ">=0.17,<1" },
     { name = "exchange-calendars", specifier = ">=4.13.2,<5" },
     { name = "httpx", specifier = ">=0.27.0,<1" },
     { name = "pandas", specifier = ">=3.0,<4" },

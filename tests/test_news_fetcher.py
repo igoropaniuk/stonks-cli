@@ -7,6 +7,7 @@ from unittest.mock import PropertyMock, patch
 import pytest
 
 from stonks_cli.news_fetcher import NewsFetcher, NewsItem
+from stonks_cli.yf_session import yf_session
 
 # Fixed "now" used across TestFetch so fixture dates (2026-03-31) are always
 # within the recency window regardless of when the tests are run.
@@ -178,7 +179,7 @@ class TestFetch:
             mock_ticker_cls.return_value.news = [_RAW_ARTICLE]
             fetcher = NewsFetcher()
             items = fetcher.fetch("AAPL")
-        mock_ticker_cls.assert_called_once_with("AAPL")
+        mock_ticker_cls.assert_called_once_with("AAPL", session=yf_session())
         assert len(items) == 1
 
     def test_handles_empty_news(self):
@@ -208,7 +209,7 @@ class TestFetch:
             mock_ticker_cls.return_value.news = []
             fetcher = NewsFetcher()
             fetcher.fetch("aapl")
-        mock_ticker_cls.assert_called_once_with("AAPL")
+        mock_ticker_cls.assert_called_once_with("AAPL", session=yf_session())
 
     def test_sorted_by_timestamp_descending(self):
         older = {
@@ -330,6 +331,7 @@ class TestFetch:
             mock_ticker_cls.return_value.news = []
             items = NewsFetcher().fetch("aapl")
         assert search.call_args.args == ("AAPL",)
+        assert search.call_args.kwargs["session"] is yf_session()
         assert [
             (i.headline, i.source, i.url, i.timestamp, i.symbol) for i in items
         ] == [

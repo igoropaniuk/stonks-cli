@@ -12,6 +12,7 @@ from stonks_cli.crypto_fetcher import CryptoFetcher as CryptoFetcher  # noqa: F4
 from stonks_cli.exchanges import ExchangeSession, is_crypto_symbol
 from stonks_cli.market_session import Session
 from stonks_cli.stock_detail import StockDetail  # re-export for backward compat
+from stonks_cli.yf_session import yf_session
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,7 @@ def yf_download_close(
         "auto_adjust": auto_adjust,
         "progress": False,
         "threads": False,
+        "session": yf_session(),
     }
     if interval is not None:
         kw["interval"] = interval
@@ -205,7 +207,7 @@ class PriceFetcher:
         multiple exchanges.  Returns ``None`` when no price is available.
         """
         try:
-            price = yf.Ticker(symbol.upper()).fast_info.last_price
+            price = yf.Ticker(symbol.upper(), session=yf_session()).fast_info.last_price
             if price is None or (isinstance(price, float) and math.isnan(price)):
                 return None
             return float(price)
@@ -376,7 +378,7 @@ class PriceFetcher:
 
         def _get(sym: str) -> tuple[str, QuoteInfo | None]:
             try:
-                fast_info = yf.Ticker(sym).fast_info
+                fast_info = yf.Ticker(sym, session=yf_session()).fast_info
                 exchange = fast_info.exchange
                 currency = fast_info.currency
             except Exception as exc:  # noqa: BLE001
