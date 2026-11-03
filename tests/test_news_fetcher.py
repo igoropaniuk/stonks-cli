@@ -480,6 +480,33 @@ class TestFetchForSymbols:
         fetcher.fetch_for_symbols(["A", "B", "C", "D", "E", "F"])
         assert set(calls) == {"A", "B", "C", "D", "E", "F"}
 
+    def test_reuses_worker_threads_across_calls(self):
+        """Under yfinance every new thread opens its own curl handle and
+        SQLite connection, which are only closed when the garbage collector
+        runs.  A pool per call ran a TUI left open for days out of file
+        descriptors, so calls must share a fixed set of threads."""
+        import threading
+
+        symbols = ["A", "B", "C", "D", "E", "F"]
+        # Hold each call's fetches until all six run at once, so every
+        # call needs six threads.
+        barrier = threading.Barrier(len(symbols), timeout=5)
+        threads: list[threading.Thread] = []
+        lock = threading.Lock()
+        fetcher = _make_fetcher({})
+
+        def _fetch(sym, limit=None):  # type: ignore[misc]
+            with lock:
+                threads.append(threading.current_thread())
+            barrier.wait()
+            return []
+
+        fetcher.fetch = _fetch  # type: ignore[method-assign]
+        for _ in range(5):
+            fetcher.fetch_for_symbols(symbols)
+        assert len(threads) == 30
+        assert len(set(threads)) <= 10
+
     def test_empty_symbols_returns_empty(self):
         fetcher = _make_fetcher({})
         assert fetcher.fetch_for_symbols([]) == []

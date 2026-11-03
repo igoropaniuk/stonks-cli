@@ -505,6 +505,30 @@ class TestFetchQuoteInfo:
             mock_ticker.return_value = _make_ticker(MagicMock(), MagicMock())
             assert fetcher.fetch_quote_info(["AAPL"]) == {}
 
+    def test_reuses_worker_threads_across_calls(self, fetcher: PriceFetcher):
+        """Each new thread opens its own curl handle and SQLite connection
+        under yfinance; a pool per call leaked them on every price refresh
+        until a TUI left open for days ran out of file descriptors."""
+        import threading
+
+        # Hold both lookups of a call until they run at once, so every
+        # call needs two threads.
+        barrier = threading.Barrier(2, timeout=5)
+        threads: list[threading.Thread] = []
+        lock = threading.Lock()
+
+        def _ticker(sym):
+            with lock:
+                threads.append(threading.current_thread())
+            barrier.wait()
+            return _make_ticker("NMS")
+
+        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=_ticker):
+            for _ in range(5):
+                fetcher.fetch_quote_info(["AAPL", "MSFT"])
+        assert len(threads) == 10
+        assert len(set(threads)) <= 2
+
 
 class TestFetchExchangeNames:
     def test_empty_symbols_returns_empty(self, fetcher: PriceFetcher):

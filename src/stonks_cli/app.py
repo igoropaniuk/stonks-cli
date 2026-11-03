@@ -555,6 +555,7 @@ class PortfolioApp(ThreadGuardMixin, App[None]):
         self.refresh_interval = refresh_interval
         self.stores = stores or []
         self._refresh_lock = threading.Lock()
+        self._news_refresh_lock = threading.Lock()
         self._news_items: deque[NewsItem] = deque(maxlen=NEWS_HISTORY_LIMIT)
 
     def compose(self) -> ComposeResult:
@@ -1175,6 +1176,17 @@ class PortfolioApp(ThreadGuardMixin, App[None]):
 
     @work(thread=True)
     def _refresh_news(self) -> None:
+        # The news fetcher shares one thread pool; while slow requests hold
+        # it, later ticks would queue more batches behind them and delay
+        # both news updates and shutdown.  Skip the tick instead.
+        if not self._news_refresh_lock.acquire(blocking=False):
+            return
+        try:
+            self._do_refresh_news()
+        finally:
+            self._news_refresh_lock.release()
+
+    def _do_refresh_news(self) -> None:
         symbols = self._collect_symbols()
         if not symbols:
             return

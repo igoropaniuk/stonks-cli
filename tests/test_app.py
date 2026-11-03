@@ -24,6 +24,7 @@ from stonks_cli.portfolio_table import TABLE_COLUMNS
 
 # Capture before autouse fixture in conftest.py replaces it with a lambda
 _REAL_REFRESH_PRICES = PortfolioApp.__dict__["_refresh_prices"]
+_REAL_REFRESH_NEWS = PortfolioApp.__dict__["_refresh_news"]
 
 USD_RATES = {"USD": {"USD": 1.0}}
 
@@ -2606,6 +2607,42 @@ async def test_refresh_prices_skipped_when_lock_held(portfolio: Portfolio) -> No
                 app._refresh_lock.release()
 
     mock_bms.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_refresh_news_skipped_while_previous_refresh_runs(
+    portfolio: Portfolio,
+) -> None:
+    """News refreshes share one thread pool, so a refresh that overlaps a
+    slow one must be skipped instead of queueing behind it."""
+    with patch("stonks_cli.app.NewsFetcher") as mock_fetcher:
+        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app._news_refresh_lock.acquire()
+            try:
+                _REAL_REFRESH_NEWS.__wrapped__(app)
+            finally:
+                app._news_refresh_lock.release()
+
+    mock_fetcher.return_value.fetch_for_symbols.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_refresh_news_releases_lock_after_failure(portfolio: Portfolio) -> None:
+    with patch("stonks_cli.app.NewsFetcher") as mock_fetcher:
+        mock_fetcher.return_value.fetch_for_symbols.side_effect = RuntimeError("x")
+        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with patch.object(app, "_call_from_thread_if_running") as post:
+                _REAL_REFRESH_NEWS.__wrapped__(app)
+            assert not app._news_refresh_lock.locked()
+            post.assert_called_once()
+
+    mock_fetcher.return_value.fetch_for_symbols.assert_called_once()
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,12 @@ import yfinance as yf
 
 logger = logging.getLogger(__name__)
 
+# Shared by all calls: under yfinance each new thread opens its own curl
+# handle and SQLite connection, which are only closed when the garbage
+# collector runs.  A pool per call leaked a set of them on every refresh,
+# and a TUI left open for days ran out of file descriptors.
+_EXECUTOR = ThreadPoolExecutor(max_workers=10, thread_name_prefix="stonks-news")
+
 
 @dataclass
 class NewsItem:
@@ -177,17 +183,15 @@ class NewsFetcher:
         seen_keys: set[str] = set()
         all_items: list[NewsItem] = []
 
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futures = {
-                executor.submit(self.fetch, sym, max_items): sym
-                for sym in unique_symbols
-            }
-            for future in as_completed(futures):
-                for item in future.result():
-                    key = item.url or f"{item.timestamp}:{item.headline}"
-                    if key not in seen_keys:
-                        seen_keys.add(key)
-                        all_items.append(item)
+        futures = {
+            _EXECUTOR.submit(self.fetch, sym, max_items): sym for sym in unique_symbols
+        }
+        for future in as_completed(futures):
+            for item in future.result():
+                key = item.url or f"{item.timestamp}:{item.headline}"
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    all_items.append(item)
 
         all_items.sort(key=lambda x: x.timestamp, reverse=True)
         return all_items[:max_items]
