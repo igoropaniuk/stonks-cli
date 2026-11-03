@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back to search like an empty one.
 - Symbols whose ticker news holds only articles older than three days now
   fall back to search too, instead of showing no news.
+- The TUI no longer crashes with "Too many open files" after running for
+  days.  yfinance created a new connection for every request, and price and
+  news refreshes ran on new threads each time, so every refresh left
+  sockets and cache files open until Python's garbage collector ran.  All
+  yfinance calls now share one session and refreshes reuse their threads.
 
 ## [0.7.0] - 2026-10-29
 

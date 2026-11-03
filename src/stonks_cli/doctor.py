@@ -14,6 +14,8 @@ from stonks_cli.storage import PortfolioStore
 
 try:
     import yfinance as yf
+
+    from stonks_cli.yf_session import yf_session
 except ImportError:
     yf = None  # type: ignore[assignment]
 
@@ -140,7 +142,7 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
         if yf is None:
             return sym, None, "yfinance not installed"
         try:
-            price = _yf_last_price(yf.Ticker(sym).fast_info)
+            price = _yf_last_price(yf.Ticker(sym, session=yf_session()).fast_info)
             return sym, price, None
         except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
             return sym, None, str(exc)
@@ -206,7 +208,7 @@ def check_yfinance() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        price = _yf_last_price(yf.Ticker("AAPL").fast_info)
+        price = _yf_last_price(yf.Ticker("AAPL", session=yf_session()).fast_info)
         if price > 0:
             _ok("Reachable", f"AAPL last price: {price:.2f}")
             return True
@@ -300,7 +302,7 @@ def check_forex() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        rate = _yf_last_price(yf.Ticker("EURUSD=X").fast_info)
+        rate = _yf_last_price(yf.Ticker("EURUSD=X", session=yf_session()).fast_info)
         if rate > 0:
             _ok("EUR/USD reachable", f"rate: {rate:.4f}")
             return True

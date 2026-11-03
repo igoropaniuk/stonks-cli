@@ -13,6 +13,7 @@ from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.exchanges import ExchangeSession, exchange_label
 from stonks_cli.fetcher import PriceFetcher, QuoteInfo
 from stonks_cli.stock_detail import _finite
+from stonks_cli.yf_session import yf_session
 
 _ET = zoneinfo.ZoneInfo("America/New_York")
 _AMS = zoneinfo.ZoneInfo("Europe/Amsterdam")
@@ -97,6 +98,7 @@ class TestFetchPrices:
             auto_adjust=True,
             progress=False,
             threads=False,
+            session=yf_session(),
         )
 
     @patch("stonks_cli.fetcher.yf.download")
@@ -372,6 +374,7 @@ class TestFetchForexRates:
             auto_adjust=False,
             progress=False,
             threads=False,
+            session=yf_session(),
         )
 
     @patch("stonks_cli.fetcher.yf.download")
@@ -481,7 +484,7 @@ def _make_ticker(exchange_code: str | None, currency: str | None = "USD"):
 class TestFetchQuoteInfo:
     def test_returns_exchange_and_currency(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker(
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 *{"AAPL": ("NMS", "USD"), "BP.L": ("LSE", "GBp")}[sym]
             )
             result = fetcher.fetch_quote_info(["AAPL", "BP.L", "BTC-USD"])
@@ -517,7 +520,7 @@ class TestFetchQuoteInfo:
         threads: list[threading.Thread] = []
         lock = threading.Lock()
 
-        def _ticker(sym):
+        def _ticker(sym, session):
             with lock:
                 threads.append(threading.current_thread())
             barrier.wait()
@@ -545,7 +548,7 @@ class TestFetchExchangeNames:
 
     def test_us_symbols_resolved(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker(
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"AAPL": "NMS", "JPM": "NYQ"}[sym]
             )
             result = fetcher.fetch_exchange_names(["AAPL", "JPM"])
@@ -553,20 +556,24 @@ class TestFetchExchangeNames:
 
     def test_eu_symbol_resolved(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker({"ASML.AS": "AMS"}[sym])
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(
+                {"ASML.AS": "AMS"}[sym]
+            )
             result = fetcher.fetch_exchange_names(["ASML.AS"])
         assert result == {"ASML.AS": "AMS"}
 
     def test_asia_symbol_resolved(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker({"7203.T": "TKY"}[sym])
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(
+                {"7203.T": "TKY"}[sym]
+            )
             result = fetcher.fetch_exchange_names(["7203.T"])
         assert result == {"7203.T": "TKY"}
 
     def test_mixed_symbols(self, fetcher: PriceFetcher):
         codes = {"AAPL": "NMS", "ASML.AS": "AMS", "7203.T": "TKY"}
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker(codes[sym])
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(codes[sym])
             result = fetcher.fetch_exchange_names(
                 ["AAPL", "ASML.AS", "7203.T", "BTC-USD"]
             )
@@ -575,7 +582,7 @@ class TestFetchExchangeNames:
         assert "BTC-USD" not in result
 
     def test_failed_fetch_omitted(self, fetcher: PriceFetcher):
-        def _side(sym):
+        def _side(sym, session):
             if sym == "BAD":
                 raise RuntimeError("network error")
             return _make_ticker("NMS")
@@ -597,7 +604,7 @@ class TestShareClassesAreNotCrypto:
 
     def test_exchange_names_fetched_for_share_classes(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.side_effect = lambda sym: _make_ticker(
+            mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"BRK-B": "NYQ", "BF-B": "NYQ"}[sym]
             )
             result = fetcher.fetch_exchange_names(["BRK-B", "BF-B", "BTC-USD"])
@@ -1091,7 +1098,7 @@ class TestFetchPriceSingle:
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
             mock_ticker.return_value.fast_info.last_price = 175.5
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(175.5)
-            mock_ticker.assert_called_once_with("AAPL")
+            mock_ticker.assert_called_once_with("AAPL", session=yf_session())
 
     def test_returns_none_for_nan_price(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
@@ -1117,7 +1124,7 @@ class TestFetchPriceSingle:
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
             mock_ticker.return_value.fast_info.last_price = 100.0
             fetcher.fetch_price_single("aapl")
-            mock_ticker.assert_called_once_with("AAPL")
+            mock_ticker.assert_called_once_with("AAPL", session=yf_session())
 
 
 class TestFetchBestEquityPrices:

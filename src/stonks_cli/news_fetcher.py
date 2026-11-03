@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import yfinance as yf
 
+from stonks_cli.yf_session import yf_session
+
 logger = logging.getLogger(__name__)
 
 # Shared by all calls: under yfinance each new thread opens its own curl
@@ -114,6 +116,7 @@ class NewsFetcher:
                 lists_count=0,
                 include_cb=False,
                 recommended=0,
+                session=yf_session(),
             ).news
             or []
         )
@@ -125,7 +128,10 @@ class NewsFetcher:
 
     def _ticker_news(self, symbol: str) -> list["NewsItem | None"]:
         """Return ``Ticker.news`` parsed; raises if the request fails."""
-        return [self._parse_item(raw) for raw in yf.Ticker(symbol).news or []]
+        return [
+            self._parse_item(raw)
+            for raw in yf.Ticker(symbol, session=yf_session()).news or []
+        ]
 
     def fetch(self, symbol: str, limit: int | None = None) -> list["NewsItem"]:
         limit = self._MAX_ITEMS if limit is None else limit
