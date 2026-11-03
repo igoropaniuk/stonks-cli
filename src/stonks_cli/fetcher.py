@@ -19,6 +19,11 @@ logger = logging.getLogger(__name__)
 # to yfinance's timezone cache (3 fds in WAL mode), so a large pool exhausts
 # macOS's default 256-fd limit quickly.
 _MAX_EXCHANGE_FETCH_WORKERS = 2
+# Shared across calls for the same reason as in news_fetcher: new threads
+# would each open a new curl handle and SQLite connection on every refresh.
+_QUOTE_INFO_EXECUTOR = ThreadPoolExecutor(
+    max_workers=_MAX_EXCHANGE_FETCH_WORKERS, thread_name_prefix="stonks-quote-info"
+)
 
 
 def _last_close_per_symbol(
@@ -385,12 +390,9 @@ class PriceFetcher:
             )
 
         result: dict[str, QuoteInfo] = {}
-        with ThreadPoolExecutor(
-            max_workers=min(_MAX_EXCHANGE_FETCH_WORKERS, len(equities))
-        ) as pool:
-            for sym, info in pool.map(_get, equities):
-                if info is not None and (info.exchange or info.currency):
-                    result[sym] = info
+        for sym, info in _QUOTE_INFO_EXECUTOR.map(_get, equities):
+            if info is not None and (info.exchange or info.currency):
+                result[sym] = info
         return result
 
     def fetch_exchange_names(self, symbols: list[str]) -> dict[str, str]:
