@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 
@@ -355,6 +355,36 @@ class TestFetch:
             mock_ticker_cls.return_value.news = None
             items = NewsFetcher().fetch("AAPL")
         assert [i.url for i in items] == ["https://finance.yahoo.com/a/1"]
+
+    def test_searches_when_ticker_news_fails(self, search, caplog):
+        """Yahoo's ticker news endpoint started answering with an error
+        page and yfinance raised "YAHOO! FINANCE IS CURRENTLY DOWN" on
+        every call; that exception skipped the search fallback and emptied
+        the whole feed."""
+        search.return_value.news = [_SEARCH_ARTICLE]
+        with patch("yfinance.Ticker") as mock_ticker_cls:
+            type(mock_ticker_cls.return_value).news = PropertyMock(
+                side_effect=RuntimeError("*** YAHOO! FINANCE IS CURRENTLY DOWN! ***")
+            )
+            with caplog.at_level(logging.WARNING, logger="stonks_cli.news_fetcher"):
+                items = NewsFetcher().fetch("AAPL")
+        assert [i.headline for i in items] == ["Apple unveils new chip"]
+        assert "Ticker news for AAPL failed" in caplog.text
+
+    def test_raises_when_ticker_news_and_search_both_fail(self, search, caplog):
+        """With both requests failing, ``stonks feed`` must report the error
+        instead of printing "No recent news" and exiting 0."""
+        search.side_effect = RuntimeError("search down")
+        with patch("yfinance.Ticker") as mock_ticker_cls:
+            type(mock_ticker_cls.return_value).news = PropertyMock(
+                side_effect=RuntimeError("*** YAHOO! FINANCE IS CURRENTLY DOWN! ***")
+            )
+            with (
+                caplog.at_level(logging.WARNING, logger="stonks_cli.news_fetcher"),
+                pytest.raises(RuntimeError, match="CURRENTLY DOWN"),
+            ):
+                NewsFetcher().fetch("AAPL")
+        assert "News search for AAPL failed" in caplog.text
 
     def test_no_search_when_ticker_news_has_articles(self, search):
         with patch("yfinance.Ticker") as mock_ticker_cls:

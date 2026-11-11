@@ -92,40 +92,55 @@ class NewsFetcher:
         )
 
     def _search_news(self, symbol: str) -> list["NewsItem | None"]:
-        """Fall back to Yahoo's search API when ``Ticker.news`` is empty.
+        """Fall back to Yahoo's search API when ``Ticker.news`` has nothing.
 
-        Yahoo retired the endpoint behind ``Ticker.news`` in October 2026
-        (yfinance issue #3004) and it now always returns nothing.  Search
-        still returns news, but also articles that only mention the query
-        text, so keep the ones Yahoo tags with *symbol*.
+        Many symbols, such as most European ETFs, have no ticker news, and
+        the ticker news endpoint itself has broken before (yfinance issue
+        #3004).  Search still returns news, but also articles that only
+        mention the query text, so keep the ones Yahoo tags with *symbol*.
+        Raises if the request fails; :meth:`fetch` decides what to report.
         """
-        try:
-            raw_list = (
-                yf.Search(
-                    symbol,
-                    max_results=0,
-                    news_count=self._SEARCH_NEWS_COUNT,
-                    lists_count=0,
-                    include_cb=False,
-                    recommended=0,
-                ).news
-                or []
-            )
-        except Exception:
-            logger.warning("News search for %s failed", symbol, exc_info=True)
-            return []
+        raw_list = (
+            yf.Search(
+                symbol,
+                max_results=0,
+                news_count=self._SEARCH_NEWS_COUNT,
+                lists_count=0,
+                include_cb=False,
+                recommended=0,
+            ).news
+            or []
+        )
         return [
             self._parse_search_item(raw)
             for raw in raw_list
             if symbol in (raw.get("relatedTickers") or [])
         ]
 
+    def _ticker_news(self, symbol: str) -> list["NewsItem | None"]:
+        """Return ``Ticker.news`` parsed; raises if the request fails."""
+        return [self._parse_item(raw) for raw in yf.Ticker(symbol).news or []]
+
     def fetch(self, symbol: str, limit: int | None = None) -> list["NewsItem"]:
         limit = self._MAX_ITEMS if limit is None else limit
         symbol = symbol.upper()
-        parsed = [self._parse_item(raw) for raw in yf.Ticker(symbol).news or []]
+        ticker_error: Exception | None = None
+        try:
+            parsed = self._ticker_news(symbol)
+        except Exception as exc:
+            # Must not hide the search fallback: when Yahoo broke the ticker
+            # news endpoint, yfinance raised on every call.
+            logger.warning("Ticker news for %s failed", symbol, exc_info=True)
+            parsed, ticker_error = [], exc
         if not any(parsed):
-            parsed = self._search_news(symbol)
+            try:
+                parsed = self._search_news(symbol)
+            except Exception:
+                logger.warning("News search for %s failed", symbol, exc_info=True)
+                if ticker_error is not None:
+                    # Both requests failed: report it instead of "no news".
+                    raise ticker_error from None
+                parsed = []
         seen_keys: set[str] = set()
         items: list[NewsItem] = []
         for item in parsed:
