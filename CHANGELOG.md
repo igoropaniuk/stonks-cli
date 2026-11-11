@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unrealized P&L, all in the base currency.
 - `stonks show` ends with the same TOTAL row as the dashboard instead of
   a market-value-only Total line, so both views agree.
+- Requires yfinance 1.9 or newer, which fetches ticker news through Yahoo's
+  current API again.
 
 ### Fixed
 
