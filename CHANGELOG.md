@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stonks show` ends with the same TOTAL row as the dashboard instead of
   a market-value-only Total line, so both views agree.
 
+### Fixed
+
+- News feed empty again: Yahoo's ticker news endpoint started returning an
+  error page, and the resulting "YAHOO! FINANCE IS CURRENTLY DOWN" error
+  skipped the search fallback.  A failing ticker news request now falls
+  back to search like an empty one.
+
 ## [0.7.0] - 2026-10-29
 
 ### Added
