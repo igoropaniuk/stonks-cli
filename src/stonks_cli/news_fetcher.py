@@ -132,7 +132,10 @@ class NewsFetcher:
             # news endpoint, yfinance raised on every call.
             logger.warning("Ticker news for %s failed", symbol, exc_info=True)
             parsed, ticker_error = [], exc
-        if not any(parsed):
+        # Decide on the fallback after the age cutoff: ticker news holding
+        # only stale articles would otherwise hide fresh search results.
+        items = self._recent_unique(parsed, symbol)
+        if not items:
             try:
                 parsed = self._search_news(symbol)
             except Exception:
@@ -141,12 +144,18 @@ class NewsFetcher:
                     # Both requests failed: report it instead of "no news".
                     raise ticker_error from None
                 parsed = []
+            items = self._recent_unique(parsed, symbol)
+        items.sort(key=lambda x: x.timestamp, reverse=True)
+        return items[:limit]
+
+    def _recent_unique(
+        self, parsed: list["NewsItem | None"], symbol: str
+    ) -> list["NewsItem"]:
+        """Drop unparseable, stale and duplicate items; tag the rest with *symbol*."""
         seen_keys: set[str] = set()
         items: list[NewsItem] = []
         for item in parsed:
-            if item is None:
-                continue
-            if not self._is_recent(item):
+            if item is None or not self._is_recent(item):
                 continue
             key = item.url or f"{item.timestamp}:{item.headline}"
             if key in seen_keys:
@@ -154,8 +163,7 @@ class NewsFetcher:
             seen_keys.add(key)
             item.symbol = symbol
             items.append(item)
-        items.sort(key=lambda x: x.timestamp, reverse=True)
-        return items[:limit]
+        return items
 
     def fetch_for_symbols(
         self, symbols: list[str], max_items: int = 10

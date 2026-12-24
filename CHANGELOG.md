@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error page, and the resulting "YAHOO! FINANCE IS CURRENTLY DOWN" error
   skipped the search fallback.  A failing ticker news request now falls
   back to search like an empty one.
+- Symbols whose ticker news holds only articles older than three days now
+  fall back to search too, instead of showing no news.
 
 ## [0.7.0] - 2026-10-29
 
