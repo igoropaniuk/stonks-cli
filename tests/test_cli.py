@@ -1058,6 +1058,19 @@ class TestFeed:
         mock_fetcher_cls.return_value.fetch.assert_called_once_with("MSFT", limit=10)
 
     @patch("stonks_cli.news_fetcher.NewsFetcher")
+    def test_feed_json_output(self, mock_fetcher_cls, runner):
+        from stonks_cli.news_fetcher import NewsItem
+
+        mock_fetcher_cls.return_value.fetch.return_value = [
+            NewsItem("Apple ships", "Reuters", "Dec 24 10:00", "https://x/1", 1)
+        ]
+        result = runner.invoke(main, ["feed", "AAPL", "--json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert data["symbol"] == "AAPL"
+        assert data["items"][0]["headline"] == "Apple ships"
+
+    @patch("stonks_cli.news_fetcher.NewsFetcher")
     @patch("stonks_cli.show_news.format_news")
     def test_feed_fetch_error_shows_click_exception(
         self, mock_fmt, mock_fetcher_cls, runner

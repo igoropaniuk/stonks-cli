@@ -337,7 +337,8 @@ def detail(symbol: str, as_json: bool) -> None:
 @click.option(
     "--count", default=10, show_default=True, help="Number of articles to fetch."
 )
-def feed(symbol: str, count: int) -> None:
+@_JSON_OPTION
+def feed(symbol: str, count: int, as_json: bool) -> None:
     """Print the latest news articles for SYMBOL to stdout."""
     from stonks_cli.news_fetcher import NewsFetcher
     from stonks_cli.show_news import format_news
@@ -346,6 +347,11 @@ def feed(symbol: str, count: int) -> None:
         items = NewsFetcher().fetch(symbol, limit=count)
     except Exception as exc:
         raise click.ClickException(f"Failed to fetch news for {symbol.upper()}: {exc}")
+    if as_json:
+        from stonks_cli.serialize import news_data
+
+        click.echo(to_json(news_data(symbol, items)))
+        return
     click.echo(format_news(symbol, items))
 
 
