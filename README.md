@@ -422,9 +422,10 @@ stonks show
 stonks -p work show
 ```
 
-The output includes the same columns as the dashboard (Instrument, Exchange,
-Qty, Avg Cost, Last Price, Daily Chg, Daily Chg %, Mkt Value, Unrealized P&L)
-plus a Total line.
+The output has the same columns and cell text as the dashboard (Instrument,
+Exchange, Qty, Avg Cost, Last Price, Daily Chg, Daily Chg %, Mkt Value,
+Unrealized P&L) plus the TOTAL row. Columns that do not apply to a row, such
+as Qty on a watchlist row, show `--`.
 Session badges (PRE/AH/CLS) are appended to the last price when applicable.
 If a price cannot be fetched, `N/A` is shown instead.
 

@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unrealized P&L, all in the base currency.
 - `stonks show` ends with the same TOTAL row as the dashboard instead of
   a market-value-only Total line, so both views agree.
+- `stonks show` prints every row with the same text as the dashboard:
+  watchlist and cash rows show `--` instead of `-` for columns that do not
+  apply, and cash rows read `EUR` / `Cash` instead of `EUR Cash` / `-`.
 - Requires yfinance 1.9 or newer, which fetches ticker news through Yahoo's
   current API again.
 - Internal refactor: `app.py` split into `widgets.py` (portfolio table, news

@@ -1354,5 +1354,6 @@ class TestFormatShowTable:
                 prev_closes={"TSLA": 240.0},
             ),
         )
-        assert "TSLA" in table
-        assert "-" in table  # no qty/cost for watchlist
+        tsla = next(line for line in table.splitlines() if line.startswith("TSLA"))
+        # Same "--" as the dashboard for columns a watchlist row lacks.
+        assert tsla.split()[2:4] == ["--", "--"]

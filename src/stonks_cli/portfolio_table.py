@@ -1,13 +1,10 @@
 """Shared table schema and row view-model for portfolio tables.
 
 Both the TUI (app.py) and the CLI show command (show.py) need the same
-column schema and the same underlying values per row -- symbol, exchange
-label, last price, change percentage, market value, P&L.  This module
-provides a single computation layer so neither consumer reimplements the
-logic independently.
-
-The output is intentionally free of presentation concerns (no Rich Text,
-no string formatting).  Each consumer applies its own rendering on top.
+column schema and the same cells per row.  :func:`build_row_data` computes
+the values, :func:`row_cells` turns them into text, and the TUI only adds
+colors and sort keys on top, so both views print the same value for the
+same row.
 """
 
 from dataclasses import dataclass
@@ -17,7 +14,7 @@ from typing import Any, NamedTuple
 from rich.text import Text
 
 from stonks_cli.exchanges import exchange_label
-from stonks_cli.helpers import fmt_chg, fmt_qty
+from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import SESSION_BADGE, Session
 from stonks_cli.models import Portfolio, PortfolioTotals
@@ -133,6 +130,46 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
     return rows
 
 
+def _num(value: float | None, spec: str, missing: str) -> str:
+    return missing if value is None else format(value, spec)
+
+
+def row_cells(rd: RowData) -> tuple[str, ...]:
+    """Return the text of each cell of *rd*, one per TABLE_COLUMNS entry.
+
+    This is the only place a row is formatted: the TUI styles these strings
+    and ``stonks show`` prints them as they are.  ``--`` marks a column that
+    does not apply to the row, ``N/A`` a value that could not be fetched.
+    """
+    if rd.kind == RowKind.CASH:
+        assert rd.qty is not None
+        return (
+            rd.symbol,
+            rd.exchange,
+            f"{rd.qty:,.2f}",
+            "1.00",
+            _num(rd.last, ".4f", "N/A"),
+            "--",
+            "--",
+            _num(rd.mkt_value, ",.2f", "N/A"),
+            "--",
+        )
+    # A held position without a price has a value we could not compute; a
+    # watchlist item has none at all.
+    missing = "N/A" if rd.kind == RowKind.POSITION else "--"
+    return (
+        rd.symbol,
+        rd.exchange,
+        fmt_qty(rd.qty) if rd.qty is not None else "--",
+        _num(rd.avg_cost, ".2f", "--"),
+        fmt_price(rd.last, rd.session),
+        _num(rd.chg_abs, "+.2f", "--"),
+        fmt_chg(rd.chg_pct),
+        _num(rd.mkt_value, ",.2f", missing),
+        _num(rd.pnl, "+,.2f", missing),
+    )
+
+
 # ---------------------------------------------------------------------------
 # TUI-specific row types and rendering
 # ---------------------------------------------------------------------------
@@ -160,32 +197,8 @@ ROW_KIND_LABELS: dict[RowKind, str] = {
 }
 
 
-def _format_chg_abs_cell(
-    chg_abs: float | None, dim: bool = False
-) -> tuple[Text | str, float]:
-    """Return ``(display_cell, sort_value)`` for the daily absolute change column."""
-    if chg_abs is None:
-        cell: Text | str = Text("--", style="dim") if dim else "--"
-        return cell, 0.0
-    sign = "+" if chg_abs >= 0 else ""
-    label = f"{sign}{chg_abs:.2f}"
-    color = "green" if chg_abs >= 0 else "red"
-    style = f"dim {color}" if dim else color
-    return Text(label, style=style), chg_abs
-
-
-def _format_chg_cell(
-    chg_pct: float | None, dim: bool = False
-) -> tuple[Text | str, float]:
-    """Return ``(display_cell, sort_value)`` for the daily change % column."""
-    if chg_pct is None:
-        cell: Text | str = Text("--", style="dim") if dim else "--"
-        return cell, 0.0
-    label = fmt_chg(chg_pct)
-    color = "green" if chg_pct >= 0 else "red"
-    style = f"dim {color}" if dim else color
-    return Text(label, style=style), chg_pct
-
+# Indexes into TABLE_COLUMNS of the cells the TUI colors.
+_COL_LAST, _COL_CHG_ABS, _COL_CHG_PCT, _COL_PNL = 4, 5, 6, 8
 
 _SESSION_BADGE_STYLE: dict[str, str] = {
     Session.PRE: "bold yellow",
@@ -195,143 +208,48 @@ _SESSION_BADGE_STYLE: dict[str, str] = {
 }
 
 
-def _format_price_cell(last: float, session: str) -> Text | str:
-    """Return a price cell with a session badge appended when applicable."""
+def _price_text(cell: str, session: str) -> Text:
+    """Return the price cell from :func:`row_cells` with its badge colored."""
+    text = Text(cell)
     badge = SESSION_BADGE.get(session)
-    if badge:
-        style = _SESSION_BADGE_STYLE.get(session, "")
-        return Text(f"{last:.2f} ").append(badge, style=style)
-    return f"{last:.2f}"
+    if badge and cell.endswith(badge):
+        text.stylize(_SESSION_BADGE_STYLE.get(session, ""), len(cell) - len(badge))
+    return text
 
 
-def _position_to_row(rd: RowData) -> TuiRowData:
-    assert rd.qty is not None and rd.avg_cost is not None
-    if rd.last is not None:
-        pnl = rd.pnl if rd.pnl is not None else 0.0
-        sign = "+" if pnl >= 0 else ""
-        pnl_cell: str | Text = Text(
-            f"{sign}{pnl:,.2f}",
-            style="bold green" if pnl >= 0 else "bold red",
-        )
-        price_cell: str | Text = _format_price_cell(rd.last, rd.session)
-        chg_abs_cell: str | Text
-        chg_abs_cell, chg_abs_val = _format_chg_abs_cell(rd.chg_abs)
-        chg_cell: str | Text
-        chg_cell, chg_val = _format_chg_cell(rd.chg_pct)
-        mkt_value = rd.mkt_value if rd.mkt_value is not None else 0.0
-        sort_key: tuple = (
-            rd.symbol,
-            rd.exchange,
-            rd.qty,
-            rd.avg_cost,
-            rd.last,
-            chg_abs_val,
-            chg_val,
-            mkt_value,
-            pnl,
-        )
-        mkt_value_cell: str | Text = f"{mkt_value:,.2f}"
-    else:
-        price_cell = "N/A"
-        chg_abs_cell = "--"
-        chg_cell = "--"
-        mkt_value_cell = "N/A"
-        pnl_cell = "N/A"
-        sort_key = (
-            rd.symbol,
-            rd.exchange,
-            rd.qty,
-            rd.avg_cost,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        )
-    display: tuple = (
-        rd.symbol,
-        rd.exchange,
-        fmt_qty(rd.qty),
-        f"{rd.avg_cost:.2f}",
-        price_cell,
-        chg_abs_cell,
-        chg_cell,
-        mkt_value_cell,
-        pnl_cell,
+def _styled_cells(rd: RowData, cells: tuple[str, ...]) -> tuple[str | Text, ...]:
+    """Color the cells from :func:`row_cells` for the TUI; the text is unchanged.
+
+    Changes are green or red, P&L also bold, and watchlist rows dim.
+    """
+    dim = rd.kind == RowKind.WATCHLIST
+    out: list[str | Text] = list(cells)
+    if rd.last is not None and rd.kind != RowKind.CASH:
+        out[_COL_LAST] = _price_text(cells[_COL_LAST], rd.session)
+    for col, value in ((_COL_CHG_ABS, rd.chg_abs), (_COL_CHG_PCT, rd.chg_pct)):
+        if value is not None:
+            color = "green" if value >= 0 else "red"
+            out[col] = Text(cells[col], style=f"dim {color}" if dim else color)
+    if rd.pnl is not None:
+        style = "bold green" if rd.pnl >= 0 else "bold red"
+        out[_COL_PNL] = Text(cells[_COL_PNL], style=style)
+    if dim:
+        out = [Text(c, style="dim") if isinstance(c, str) else c for c in out]
+    return tuple(out)
+
+
+def _sort_key(rd: RowData) -> tuple[Any, ...]:
+    """Return the row's sort values, one per column; unknown values sort as 0."""
+    values = (
+        rd.qty,
+        rd.avg_cost,
+        rd.last,
+        rd.chg_abs,
+        rd.chg_pct,
+        rd.mkt_value,
+        rd.pnl,
     )
-    return TuiRowData(sort_key, display, RowMeta(RowKind.POSITION, rd.symbol))
-
-
-def _cash_to_row(rd: RowData) -> TuiRowData:
-    assert rd.qty is not None
-    if rd.last is not None:
-        mkt_value_c = rd.mkt_value if rd.mkt_value is not None else 0.0
-        sort_key = (
-            rd.symbol,
-            rd.exchange,
-            rd.qty,
-            1.0,
-            rd.last,
-            0.0,
-            0.0,
-            mkt_value_c,
-            0.0,
-        )
-        price_cell_c: str = f"{rd.last:.4f}"
-        mkt_value_cell_c: str = f"{mkt_value_c:,.2f}"
-    else:
-        sort_key = (rd.symbol, rd.exchange, rd.qty, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        price_cell_c = "N/A"
-        mkt_value_cell_c = "N/A"
-    display_c: tuple = (
-        rd.symbol,
-        rd.exchange,
-        f"{rd.qty:,.2f}",
-        "1.00",
-        price_cell_c,
-        "--",
-        "--",
-        mkt_value_cell_c,
-        "--",
-    )
-    return TuiRowData(sort_key, display_c, RowMeta(RowKind.CASH, rd.symbol))
-
-
-def _watchlist_to_row(rd: RowData) -> TuiRowData:
-    if rd.last is not None:
-        price_cell_w: str | Text = _format_price_cell(rd.last, rd.session)
-        chg_abs_cell_w: str | Text
-        chg_abs_cell_w, chg_abs_val_w = _format_chg_abs_cell(rd.chg_abs, dim=True)
-        chg_cell_w: str | Text
-        chg_cell_w, chg_val_w = _format_chg_cell(rd.chg_pct, dim=True)
-        sort_key_w: tuple = (
-            rd.symbol,
-            rd.exchange,
-            0,
-            0.0,
-            rd.last,
-            chg_abs_val_w,
-            chg_val_w,
-            0.0,
-            0.0,
-        )
-    else:
-        price_cell_w = Text("N/A", style="dim")
-        chg_abs_cell_w = Text("--", style="dim")
-        chg_cell_w = Text("--", style="dim")
-        sort_key_w = (rd.symbol, rd.exchange, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    display_w: tuple = (
-        Text(rd.symbol, style="dim"),
-        Text(rd.exchange, style="dim"),
-        Text("--", style="dim"),
-        Text("--", style="dim"),
-        price_cell_w,
-        chg_abs_cell_w,
-        chg_cell_w,
-        Text("--", style="dim"),
-        Text("--", style="dim"),
-    )
-    return TuiRowData(sort_key_w, display_w, RowMeta(RowKind.WATCHLIST, rd.symbol))
+    return (rd.symbol, rd.exchange, *(0.0 if v is None else v for v in values))
 
 
 _TOTAL_DASH = Text("--", style="bold")
@@ -392,12 +310,14 @@ def total_row_cells(totals: PortfolioTotals, base_currency: str) -> tuple[Text, 
 def to_tui_rows(row_data: list[RowData]) -> list[TuiRowData]:
     """Convert shared :class:`RowData` objects to TUI-specific :class:`TuiRowData`.
 
-    Applies Rich Text styling and builds sort keys on top of the
-    presentation-agnostic values produced by :func:`build_row_data`.
+    The cell text comes from :func:`row_cells`; only styling and sort keys
+    are added here.
     """
-    _converters = {
-        RowKind.POSITION: _position_to_row,
-        RowKind.CASH: _cash_to_row,
-        RowKind.WATCHLIST: _watchlist_to_row,
-    }
-    return [_converters[rd.kind](rd) for rd in row_data]
+    return [
+        TuiRowData(
+            _sort_key(rd),
+            _styled_cells(rd, row_cells(rd)),
+            RowMeta(rd.kind, rd.symbol),
+        )
+        for rd in row_data
+    ]
