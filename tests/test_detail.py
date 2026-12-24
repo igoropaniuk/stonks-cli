@@ -16,6 +16,7 @@ from stonks_cli.stock_detail import (
     StockDetailFetcher,
     _calc_performance,
     _trailing_return,
+    fmt_return,
 )
 
 # ---------------------------------------------------------------------------
@@ -48,8 +49,8 @@ _MINIMAL_DETAIL = StockDetail(
     symbol="AAPL",
     name="Apple Inc.",
     performance={
-        "YTD Return": ("+ 8.14%", "- 3.08%"),
-        "1-Year Return": ("+ 17.81%", "+ 18.16%"),
+        "YTD Return": (8.14, -3.08),
+        "1-Year Return": (17.81, 18.16),
     },
     price_histories={
         "1 Month": (["2025-03-01", "2025-03-02", "2025-03-03"], [150.0, 152.0, 151.5]),
@@ -124,33 +125,33 @@ _EMPTY_DETAIL = StockDetail(
 class TestTrailingReturn:
     def test_positive_return(self):
         hist = pd.DataFrame({"Close": [100.0, 110.0]})
-        assert _trailing_return(hist) == "+ 10.00%"
+        assert _trailing_return(hist) == pytest.approx(10.0)
 
     def test_negative_return(self):
         hist = pd.DataFrame({"Close": [100.0, 90.0]})
-        assert _trailing_return(hist) == "- 10.00%"
+        assert _trailing_return(hist) == pytest.approx(-10.0)
 
     def test_zero_return(self):
         hist = pd.DataFrame({"Close": [100.0, 100.0]})
-        assert _trailing_return(hist) == "+ 0.00%"
+        assert _trailing_return(hist) == 0.0
 
     def test_empty_dataframe(self):
-        assert _trailing_return(pd.DataFrame()) == "N/A"
+        assert _trailing_return(pd.DataFrame()) is None
 
     def test_none_input(self):
-        assert _trailing_return(None) == "N/A"
+        assert _trailing_return(None) is None
 
     def test_single_row(self):
         hist = pd.DataFrame({"Close": [100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_zero_first_price(self):
         hist = pd.DataFrame({"Close": [0.0, 100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_missing_close_column(self):
         hist = pd.DataFrame({"Open": [100.0, 110.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_trailing_nan_close_is_ignored(self):
         # yfinance sometimes returns the most recent row with a NaN close
@@ -158,32 +159,42 @@ class TestTrailingReturn:
         # return would render as ``- nan%`` in the Performance Overview;
         # the dropna() guard makes us fall back to the last real close.
         hist = pd.DataFrame({"Close": [100.0, 110.0, float("nan")]})
-        assert _trailing_return(hist) == "+ 10.00%"
+        assert _trailing_return(hist) == pytest.approx(10.0)
 
     def test_only_nan_closes_returns_na(self):
         hist = pd.DataFrame({"Close": [float("nan"), float("nan")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_single_real_close_returns_na(self):
         # Need at least two real closes to compute a return.
         hist = pd.DataFrame({"Close": [100.0, float("nan")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_inf_close_returns_na(self):
         # ``dropna()`` only filters NaN -- an infinite close still gets
         # through and would otherwise render as ``+ inf%``.  ``isfinite``
         # catches it explicitly.
         hist = pd.DataFrame({"Close": [100.0, float("inf")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_negative_inf_close_returns_na(self):
         hist = pd.DataFrame({"Close": [float("-inf"), 100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
 
 # ---------------------------------------------------------------------------
 # _calc_performance tests
 # ---------------------------------------------------------------------------
+
+
+class TestFmtReturn:
+    def test_formats_sign_with_a_space(self):
+        assert fmt_return(8.144) == "+ 8.14%"
+        assert fmt_return(-3.08) == "- 3.08%"
+        assert fmt_return(0.0) == "+ 0.00%"
+
+    def test_unknown_is_na(self):
+        assert fmt_return(None) == "N/A"
 
 
 class TestCalcPerformance:
@@ -209,7 +220,7 @@ class TestCalcPerformance:
         assert "5-Year Return" in result
         # Both stock and S&P are the same mock
         for label, (stock_ret, sp_ret) in result.items():
-            assert "20.00%" in stock_ret
+            assert stock_ret == pytest.approx(20.0)
 
     def test_handles_exception(self):
         self.mock_ticker_cls.side_effect = Exception("network error")
@@ -518,10 +529,10 @@ async def test_detail_performance_cards_layout():
             **asdict(_EMPTY_DETAIL),
             "symbol": "AAPL",
             "performance": {
-                "YTD Return": ("+ 8.14%", "- 3.08%"),
-                "1-Year Return": ("+ 17.81%", "+ 18.16%"),
-                "3-Year Return": ("+ 63.29%", "+ 69.39%"),
-                "5-Year Return": ("+ 112.52%", "+ 69.44%"),
+                "YTD Return": (8.14, -3.08),
+                "1-Year Return": (17.81, 18.16),
+                "3-Year Return": (63.29, 69.39),
+                "5-Year Return": (112.52, 69.44),
             },
         }
     )
@@ -551,7 +562,7 @@ async def test_detail_performance_positive_negative_styling():
         **{
             **asdict(_EMPTY_DETAIL),
             "symbol": "TST",
-            "performance": {"YTD Return": ("+ 10.00%", "- 5.00%")},
+            "performance": {"YTD Return": (10.0, -5.0)},
         }
     )
 

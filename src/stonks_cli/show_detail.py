@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from stonks_cli.stock_detail import StockDetail
+from stonks_cli.stock_detail import StockDetail, fmt_return
 
 
 def _section(title: str) -> str:
@@ -28,7 +28,8 @@ def _performance_section(detail: StockDetail) -> str:
         "  " + "-" * (col_w + sym_w + 11),
     ]
     for label, (stock_ret, sp_ret) in detail.performance.items():
-        lines.append(f"  {label:<{col_w}}  {stock_ret:<{sym_w}}  {sp_ret}")
+        stock_s, sp_s = fmt_return(stock_ret), fmt_return(sp_ret)
+        lines.append(f"  {label:<{col_w}}  {stock_s:<{sym_w}}  {sp_s}")
     return "\n".join(lines)
 
 
