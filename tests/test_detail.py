@@ -1,6 +1,7 @@
 """Tests for the stock detail screen and related fetcher helpers."""
 
 from dataclasses import asdict
+from datetime import datetime
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pandas as pd
@@ -12,10 +13,15 @@ from stonks_cli.app import PortfolioApp
 from stonks_cli.detail import StockDetailScreen
 from stonks_cli.models import CashPosition, Portfolio, Position
 from stonks_cli.stock_detail import (
+    FINANCIAL_ROWS,
+    SUMMARY_ROWS,
+    VALUATION_ROWS,
     StockDetail,
     StockDetailFetcher,
     _calc_performance,
     _trailing_return,
+    fmt_return,
+    format_rows,
 )
 
 # ---------------------------------------------------------------------------
@@ -48,23 +54,23 @@ _MINIMAL_DETAIL = StockDetail(
     symbol="AAPL",
     name="Apple Inc.",
     performance={
-        "YTD Return": ("+ 8.14%", "- 3.08%"),
-        "1-Year Return": ("+ 17.81%", "+ 18.16%"),
+        "YTD Return": (8.14, -3.08),
+        "1-Year Return": (17.81, 18.16),
     },
     price_histories={
         "1 Month": (["2025-03-01", "2025-03-02", "2025-03-03"], [150.0, 152.0, 151.5]),
     },
     summary={
-        "Previous Close": "150.00",
-        "Open": "151.00",
-        "Volume": "1,000,000",
-        "Market Cap (intraday)": "3.73T",
+        "previousClose": 150.0,
+        "open": 151.0,
+        "volume": 1_000_000.0,
+        "marketCap": 3.73e12,
     },
     eps_quarters=["Q1 FY25", "Q2 FY25"],
     eps_actual=[1.50, 1.60],
     eps_estimate=[1.45, 1.55],
     eps_diff=[0.05, 0.05],
-    next_earnings_date="Apr 30, 2025",
+    next_earnings_date=1746014400.0,
     next_eps_estimate=1.70,
     rev_quarters=["Q1 FY25", "Q2 FY25"],
     rev_values=[90.0, 95.0],
@@ -82,14 +88,8 @@ _MINIMAL_DETAIL = StockDetail(
     ],
     recommendation_key="buy",
     num_analysts=36,
-    valuation={
-        "Market Cap": "3.73T",
-        "Trailing P/E": "32.50",
-    },
-    financials={
-        "Profit Margin": "25.50%",
-        "Revenue (ttm)": "380.00B",
-    },
+    valuation={"marketCap": 3.73e12, "trailingPE": 32.5},
+    financials={"profitMargins": 0.255, "totalRevenue": 380e9},
 )
 
 _EMPTY_DETAIL = StockDetail(
@@ -102,7 +102,7 @@ _EMPTY_DETAIL = StockDetail(
     eps_actual=[],
     eps_estimate=[],
     eps_diff=[],
-    next_earnings_date="N/A",
+    next_earnings_date=None,
     next_eps_estimate=None,
     rev_quarters=[],
     rev_values=[],
@@ -124,33 +124,33 @@ _EMPTY_DETAIL = StockDetail(
 class TestTrailingReturn:
     def test_positive_return(self):
         hist = pd.DataFrame({"Close": [100.0, 110.0]})
-        assert _trailing_return(hist) == "+ 10.00%"
+        assert _trailing_return(hist) == pytest.approx(10.0)
 
     def test_negative_return(self):
         hist = pd.DataFrame({"Close": [100.0, 90.0]})
-        assert _trailing_return(hist) == "- 10.00%"
+        assert _trailing_return(hist) == pytest.approx(-10.0)
 
     def test_zero_return(self):
         hist = pd.DataFrame({"Close": [100.0, 100.0]})
-        assert _trailing_return(hist) == "+ 0.00%"
+        assert _trailing_return(hist) == 0.0
 
     def test_empty_dataframe(self):
-        assert _trailing_return(pd.DataFrame()) == "N/A"
+        assert _trailing_return(pd.DataFrame()) is None
 
     def test_none_input(self):
-        assert _trailing_return(None) == "N/A"
+        assert _trailing_return(None) is None
 
     def test_single_row(self):
         hist = pd.DataFrame({"Close": [100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_zero_first_price(self):
         hist = pd.DataFrame({"Close": [0.0, 100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_missing_close_column(self):
         hist = pd.DataFrame({"Open": [100.0, 110.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_trailing_nan_close_is_ignored(self):
         # yfinance sometimes returns the most recent row with a NaN close
@@ -158,32 +158,84 @@ class TestTrailingReturn:
         # return would render as ``- nan%`` in the Performance Overview;
         # the dropna() guard makes us fall back to the last real close.
         hist = pd.DataFrame({"Close": [100.0, 110.0, float("nan")]})
-        assert _trailing_return(hist) == "+ 10.00%"
+        assert _trailing_return(hist) == pytest.approx(10.0)
 
     def test_only_nan_closes_returns_na(self):
         hist = pd.DataFrame({"Close": [float("nan"), float("nan")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_single_real_close_returns_na(self):
         # Need at least two real closes to compute a return.
         hist = pd.DataFrame({"Close": [100.0, float("nan")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_inf_close_returns_na(self):
         # ``dropna()`` only filters NaN -- an infinite close still gets
         # through and would otherwise render as ``+ inf%``.  ``isfinite``
         # catches it explicitly.
         hist = pd.DataFrame({"Close": [100.0, float("inf")]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
     def test_negative_inf_close_returns_na(self):
         hist = pd.DataFrame({"Close": [float("-inf"), 100.0]})
-        assert _trailing_return(hist) == "N/A"
+        assert _trailing_return(hist) is None
 
 
 # ---------------------------------------------------------------------------
 # _calc_performance tests
 # ---------------------------------------------------------------------------
+
+
+class TestFmtReturn:
+    def test_formats_sign_with_a_space(self):
+        assert fmt_return(8.144) == "+ 8.14%"
+        assert fmt_return(-3.08) == "- 3.08%"
+        assert fmt_return(0.0) == "+ 0.00%"
+
+    def test_unknown_is_na(self):
+        assert fmt_return(None) == "N/A"
+
+
+class TestDetailRows:
+    def test_multi_value_rows(self):
+        info = {
+            "bid": 150.5,
+            "bidSize": 100,
+            "dayLow": 149.0,
+            "dayHigh": 152.0,
+            "dividendRate": 1.0,
+            "dividendYield": 0.0044,
+        }
+        rows = dict(format_rows(StockDetailFetcher._fetch_summary(info), SUMMARY_ROWS))
+        assert rows["Bid"] == "150.50 x 100"
+        assert rows["Ask"] == "N/A"
+        assert rows["Day's Range"] == "149.00 - 152.00"
+        assert rows["Forward Dividend & Yield"] == "1.00 (0.44%)"
+        assert list(rows) == [row.label for row in SUMMARY_ROWS]
+
+    def test_dates_come_from_timestamps(self):
+        ts = datetime(2025, 4, 30, 12).timestamp()
+        info = {
+            "earningsTimestampStart": ts,
+            "earningsTimestamp": 0,
+            "exDividendDate": ts,
+        }
+        rows = dict(format_rows(StockDetailFetcher._fetch_summary(info), SUMMARY_ROWS))
+        assert rows["Earnings Date (est.)"] == "Apr 30, 2025"
+        assert rows["Ex-Dividend Date"] == "Apr 30, 2025"
+
+    def test_rows_without_values_are_left_out(self):
+        assert format_rows({"trailingPE": 32.5}, VALUATION_ROWS) == [
+            ("Trailing P/E", "32.50")
+        ]
+        assert format_rows({}, FINANCIAL_ROWS) == []
+
+    def test_non_finite_values_are_none(self):
+        valuation, financials = StockDetailFetcher._fetch_statistics(
+            {"forwardPE": float("nan"), "profitMargins": 0.255}
+        )
+        assert valuation["forwardPE"] is None
+        assert financials["profitMargins"] == 0.255
 
 
 class TestCalcPerformance:
@@ -209,7 +261,7 @@ class TestCalcPerformance:
         assert "5-Year Return" in result
         # Both stock and S&P are the same mock
         for label, (stock_ret, sp_ret) in result.items():
-            assert "20.00%" in stock_ret
+            assert stock_ret == pytest.approx(20.0)
 
     def test_handles_exception(self):
         self.mock_ticker_cls.side_effect = Exception("network error")
@@ -518,10 +570,10 @@ async def test_detail_performance_cards_layout():
             **asdict(_EMPTY_DETAIL),
             "symbol": "AAPL",
             "performance": {
-                "YTD Return": ("+ 8.14%", "- 3.08%"),
-                "1-Year Return": ("+ 17.81%", "+ 18.16%"),
-                "3-Year Return": ("+ 63.29%", "+ 69.39%"),
-                "5-Year Return": ("+ 112.52%", "+ 69.44%"),
+                "YTD Return": (8.14, -3.08),
+                "1-Year Return": (17.81, 18.16),
+                "3-Year Return": (63.29, 69.39),
+                "5-Year Return": (112.52, 69.44),
             },
         }
     )
@@ -551,7 +603,7 @@ async def test_detail_performance_positive_negative_styling():
         **{
             **asdict(_EMPTY_DETAIL),
             "symbol": "TST",
-            "performance": {"YTD Return": ("+ 10.00%", "- 5.00%")},
+            "performance": {"YTD Return": (10.0, -5.0)},
         }
     )
 
@@ -746,8 +798,14 @@ class TestFetchStockDetail:
         assert detail.symbol == "AAPL"
         assert detail.performance == {}
         assert "1 Month" in detail.price_histories
-        assert detail.summary["Previous Close"] == "150.00"
-        assert detail.summary["Market Cap (intraday)"] == "3.73T"
+        assert detail.summary["previousClose"] == 150.0
+        assert detail.summary["marketCap"] == 3.73e12
+        assert detail.summary["volume"] is None
+        rows = dict(detail.summary_rows())
+        assert rows["Previous Close"] == "150.00"
+        assert rows["Market Cap (intraday)"] == "3.73T"
+        assert rows["Volume"] == "N/A"
+        assert dict(detail.valuation_rows())["Trailing P/E"] == "32.50"
         assert detail.recommendation_key == "buy"
         assert detail.num_analysts == 36
 
