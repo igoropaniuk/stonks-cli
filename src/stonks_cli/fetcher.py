@@ -28,7 +28,7 @@ def _last_close_per_symbol(
     """Return the last non-NaN close value for each symbol in *close*.
 
     Args:
-        close: DataFrame returned by :func:`_yf_download_close` (columns are
+        close: DataFrame returned by :func:`yf_download_close` (columns are
             ticker symbols, index is a datetime).
         symbols: Symbols to extract; those absent from *close* are skipped.
 
@@ -53,7 +53,7 @@ def _yf_last_prices(
 ) -> dict[str, float]:
     """Normalize, batch-download, and return the last closing price per symbol.
 
-    Combines the normalize -> :func:`_yf_download_close` ->
+    Combines the normalize -> :func:`yf_download_close` ->
     :func:`_last_close_per_symbol` pipeline that several ``PriceFetcher``
     methods share.  Returns an empty dict when *symbols* is empty or the
     download fails.
@@ -66,13 +66,13 @@ def _yf_last_prices(
     if not symbols:
         return {}
     normalized = [s.upper() for s in symbols]
-    close = _yf_download_close(normalized, period=period, description=description)
+    close = yf_download_close(normalized, period=period, description=description)
     if close is None:
         return {}
     return _last_close_per_symbol(close, normalized)
 
 
-def _yf_download_close(
+def yf_download_close(
     symbols: list[str],
     *,
     period: str,
@@ -173,9 +173,7 @@ class PriceFetcher:
             return {}
 
         normalized = [s.upper() for s in symbols]
-        close = _yf_download_close(
-            normalized, period="5d", description="previous-close"
-        )
+        close = yf_download_close(normalized, period="5d", description="previous-close")
         if close is None:
             return {}
 
@@ -269,7 +267,7 @@ class PriceFetcher:
             return {}
 
         normalized = [s.upper() for s in symbols]
-        close = _yf_download_close(
+        close = yf_download_close(
             normalized,
             period="1d",
             description="extended-price",
@@ -299,7 +297,7 @@ class PriceFetcher:
         if not symbols:
             return {}
         normalized = [s.upper() for s in symbols]
-        close = _yf_download_close(normalized, period="5d", description="price")
+        close = yf_download_close(normalized, period="5d", description="price")
         if close is None:
             return {}
         return self._extract_latest_with_session(close, normalized)
@@ -451,7 +449,7 @@ class PriceFetcher:
             cross_syms += [f"USD{base}=X", f"{base}USD=X"]
         all_syms = list(dict.fromkeys(direct_syms + inverse_syms + cross_syms))
 
-        close = _yf_download_close(
+        close = yf_download_close(
             all_syms, period="1d", description="forex", auto_adjust=False
         )
         downloaded = (

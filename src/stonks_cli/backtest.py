@@ -11,6 +11,7 @@ from typing import Any
 import yfinance as yf
 
 from stonks_cli.dto import BacktestConfig
+from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio
 
 logger = logging.getLogger(__name__)
@@ -45,21 +46,6 @@ class BacktestResult:
     benchmark_final: float = 0.0
     total_contributions: float = 0.0
     skipped_symbols: list[str] = field(default_factory=list)
-
-
-def _max_drawdown(values: list[float]) -> float:
-    """Return maximum drawdown as a negative percentage."""
-    if len(values) < 2:
-        return 0.0
-    peak = values[0]
-    max_dd = 0.0
-    for v in values[1:]:
-        if v > peak:
-            peak = v
-        dd = (v - peak) / peak * 100 if peak > 0 else 0.0
-        if dd < max_dd:
-            max_dd = dd
-    return max_dd
 
 
 def _cagr(start_val: float, end_val: float, years: float) -> float:
@@ -346,8 +332,8 @@ def run_backtest(portfolio: Portfolio, config: BacktestConfig) -> BacktestResult
         annual_benchmark_returns=annual_bench_ret,
         portfolio_cagr=_cagr(portfolio_vals[0], portfolio_vals[-1], total_years),
         benchmark_cagr=_cagr(benchmark_vals[0], benchmark_vals[-1], total_years),
-        portfolio_max_drawdown=_max_drawdown(portfolio_vals),
-        benchmark_max_drawdown=_max_drawdown(benchmark_vals),
+        portfolio_max_drawdown=max_drawdown(portfolio_vals),
+        benchmark_max_drawdown=max_drawdown(benchmark_vals),
         portfolio_sharpe=_sharpe(annual_port_ret),
         benchmark_sharpe=_sharpe(annual_bench_ret),
         portfolio_best_year=_best_worst_year(annual_years, annual_port_ret)[0],
