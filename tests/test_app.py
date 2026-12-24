@@ -17,10 +17,11 @@ from stonks_cli.forms import (
     TypeSelectScreen,
     WatchFormScreen,
 )
-from stonks_cli.market import MarketSnapshot, Quote
+from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import TABLE_COLUMNS
+from stonks_cli.quote import Quote
 from stonks_cli.widgets import FooterWithTotal, PortfolioTableWidget
 
 # Capture before autouse fixture in conftest.py replaces it with a lambda

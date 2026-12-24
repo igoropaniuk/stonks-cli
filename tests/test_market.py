@@ -9,8 +9,9 @@ import pytest
 from stonks_cli.bond_fetcher import BondQuote, BondSource
 from stonks_cli.bonds import BondInfo
 from stonks_cli.fetcher import QuoteInfo
-from stonks_cli.market import NO_QUOTE, MarketSnapshot, Quote, build_market_snapshot
+from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
+from stonks_cli.quote import NO_QUOTE, Quote
 
 # ---------------------------------------------------------------------------
 # Quote and MarketSnapshot
@@ -312,13 +313,18 @@ class TestBondsInSnapshot:
             bond=BondInfo(maturity=date(2031, 9, 30), coupon=5.0, cusip="91282CRN3"),
         )
 
-    def test_bonds_bypass_yfinance_and_carry_source_label(self):
+    def test_bonds_bypass_yfinance(self):
         bond = self._bond_position()
         stock = Position(symbol="AAPL", quantity=1, avg_cost=100.0)
         portfolio = _make_portfolio(positions=[bond, stock])
         fetcher = _make_fetcher_mock(best_equity_prices={"AAPL": (175.0, "regular")})
         bond_fetcher = MagicMock()
-        quote = BondQuote(99.75, 100.0, BondSource.FEDINVEST, date(2026, 10, 14))
+        quote = BondQuote(
+            price=99.75,
+            prev_close=100.0,
+            source=BondSource.FEDINVEST,
+            as_of=date(2026, 10, 14),
+        )
         bond_fetcher.fetch_quotes.return_value = {"UST5.0SEP31": quote}
         with (
             patch("stonks_cli.market.PriceFetcher", return_value=fetcher),
@@ -329,13 +335,11 @@ class TestBondsInSnapshot:
         fetcher.fetch_best_equity_prices.assert_called_once_with(["AAPL"])
         fetcher.fetch_quote_info.assert_called_once_with(["AAPL"])
         bond_fetcher.fetch_quotes.assert_called_once_with({"UST5.0SEP31": bond.bond})
-        assert snap.quote("UST5.0SEP31").price == 99.75
-        assert snap.quote("UST5.0SEP31").prev_close == 100.0
-        assert snap.quote("UST5.0SEP31").session == "regular"
-        assert snap.quote("UST5.0SEP31").exchange == "UST"
-        assert snap.quote("UST5.0SEP31").bond == quote
+        # Stored as fetched: the price lives in one place.
+        assert snap.quote("UST5.0SEP31") is quote
+        assert quote.session == "regular"
 
-    def test_unpriced_bond_is_labelled_bond(self):
+    def test_unpriced_bond_has_no_quote(self):
         portfolio = _make_portfolio(positions=[self._bond_position()])
         bond_fetcher = MagicMock()
         bond_fetcher.fetch_quotes.return_value = {}
@@ -344,8 +348,7 @@ class TestBondsInSnapshot:
             patch("stonks_cli.market.BondPriceFetcher", return_value=bond_fetcher),
         ):
             snap = build_market_snapshot([portfolio])
-        assert snap.quote("UST5.0SEP31").price is None
-        assert snap.quote("UST5.0SEP31").exchange == "Bond"
+        assert snap.quote("UST5.0SEP31") is NO_QUOTE
 
     def test_no_bonds_skips_bond_fetcher(self):
         portfolio = _make_portfolio(

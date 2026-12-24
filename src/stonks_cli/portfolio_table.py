@@ -13,11 +13,13 @@ from typing import Any, NamedTuple
 
 from rich.text import Text
 
+from stonks_cli.bond_fetcher import BondQuote
 from stonks_cli.exchanges import exchange_label
 from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import SESSION_BADGE, Session
 from stonks_cli.models import Portfolio, PortfolioTotals
+from stonks_cli.quote import Quote
 
 TABLE_COLUMNS = (
     "Instrument",
@@ -61,6 +63,26 @@ class RowData:
     pnl: float | None  # unrealised P&L; None for watchlist/cash
 
 
+# Exchange-column label for a bond that no source could price.
+UNPRICED_BOND_LABEL = "Bond"
+
+
+def _exchange_cell(
+    symbol: str, quote: Quote, asset_type: str | None, is_bond: bool = False
+) -> str:
+    """Return the Exchange cell: a bond's price source, else its exchange.
+
+    *is_bond* marks a bond position, labelled "Bond" while no source has
+    priced it.  A watchlist item tagged ``asset_type: bond`` shares the
+    position's quote, so it shows the same source.
+    """
+    if isinstance(quote, BondQuote):
+        return quote.source_label
+    if is_bond:
+        return UNPRICED_BOND_LABEL
+    return exchange_label(symbol, quote.exchange, asset_type)
+
+
 def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
     """Return one :class:`RowData` per portfolio item (positions, watchlist, cash).
 
@@ -79,7 +101,7 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
             RowData(
                 kind=RowKind.POSITION,
                 symbol=pos.symbol,
-                exchange=exchange_label(pos.symbol, quote.exchange, pos.asset_type),
+                exchange=_exchange_cell(pos.symbol, quote, pos.asset_type, pos.is_bond),
                 qty=pos.quantity,
                 avg_cost=pos.avg_cost,
                 last=last,
@@ -97,7 +119,7 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
             RowData(
                 kind=RowKind.WATCHLIST,
                 symbol=item.symbol,
-                exchange=exchange_label(item.symbol, quote.exchange, item.asset_type),
+                exchange=_exchange_cell(item.symbol, quote, item.asset_type),
                 qty=None,
                 avg_cost=None,
                 last=quote.price,

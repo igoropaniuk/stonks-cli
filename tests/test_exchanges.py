@@ -33,13 +33,6 @@ def test_all_exchanges_open_before_close() -> None:
         )
 
 
-def test_bond_label_is_price_source() -> None:
-    assert exchange_label("UST5.0SEP31", "UST", "bond") == "UST"
-    assert exchange_label("UST5.0SEP31", "UST model", "bond") == "UST model"
-    # A dash in a bond label must not turn it into crypto.
-    assert exchange_label("US-T", "Manual", "bond") == "Manual"
-
-
 def test_bond_etf_keeps_exchange_label() -> None:
     # Bond ETFs tagged asset_type: bond still map their yfinance code.
     assert exchange_label("TLT", "NMS", "bond") == "NASDAQ"
