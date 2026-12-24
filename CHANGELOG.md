@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pinned to the bottom of each portfolio table.  Besides market value it
   now shows today's value change (Daily Chg and Daily Chg %) and the total
   unrealized P&L, all in the base currency.
+- `stonks show` ends with the same TOTAL row as the dashboard instead of
+  a market-value-only Total line, so both views agree.
 
 ## [0.7.0] - 2026-10-29
 
