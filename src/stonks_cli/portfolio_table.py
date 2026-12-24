@@ -255,9 +255,11 @@ def _styled_cells(rd: RowData, cells: tuple[str, ...]) -> tuple[str | Text, ...]
     if rd.pnl is not None:
         style = "bold green" if rd.pnl >= 0 else "bold red"
         out[_COL_PNL] = Text(cells[_COL_PNL], style=style)
-    if dim:
-        out = [Text(c, style="dim") if isinstance(c, str) else c for c in out]
-    return tuple(out)
+    # DataTable parses a plain str cell as markup, which would drop a
+    # bracketed part of a label such as "T-BILL [@AUCTION]"; Text is shown
+    # as is.
+    plain = "dim" if dim else ""
+    return tuple(Text(c, style=plain) if isinstance(c, str) else c for c in out)
 
 
 def _sort_key(rd: RowData) -> tuple[Any, ...]:

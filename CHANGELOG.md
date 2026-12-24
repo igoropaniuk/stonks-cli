@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The dashboard no longer drops a bracketed part of an instrument label,
+  such as `[@AUCTION]` in `T-BILL [@AUCTION]`: cells were read as markup.
 - News feed empty again: Yahoo's ticker news endpoint started returning an
   error page, and the resulting "YAHOO! FINANCE IS CURRENTLY DOWN" error
   skipped the search fallback.  A failing ticker news request now falls

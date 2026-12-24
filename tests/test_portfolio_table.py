@@ -120,6 +120,19 @@ class TestBondExchangeCell:
         assert [rd.exchange for rd in rows] == ["Manual", "Manual"]
 
 
+def test_tui_shows_bracketed_labels_literally():
+    """Regression: DataTable read str cells as markup and dropped "[@...]"."""
+    from textual.widgets._data_table import default_cell_formatter
+
+    pos = Position("T-BILL [@AUCTION]", 1, 100.0)
+    (row,) = to_tui_rows(build_row_data(Portfolio(positions=[pos]), MarketSnapshot()))
+    for cell in row.cells:
+        assert isinstance(cell, Text)
+    rendered = default_cell_formatter(row.cells[0])
+    assert isinstance(rendered, Text)
+    assert rendered.plain == "T-BILL [@AUCTION]"
+
+
 class TestTuiStyles:
     def _tui(self) -> dict[str, tuple]:
         rows = to_tui_rows(build_row_data(PORTFOLIO, SNAP))
