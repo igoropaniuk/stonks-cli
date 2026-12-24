@@ -111,9 +111,7 @@ def format_show_table(portfolio: Portfolio, snap: MarketSnapshot) -> str:
     """Build a plain-text table for a single portfolio."""
     rows = _collect_rows(portfolio, snap)
     rates = snap.forex_rates.get(portfolio.base_currency, {})
-    totals = portfolio_totals(
-        portfolio, snap.prices, snap.prev_closes, snap.sessions, rates
-    )
+    totals = portfolio_totals(portfolio, snap.quotes, rates)
     # Same TOTAL row as the dashboard, so both views agree.
     total_row = tuple(
         str(cell) for cell in total_row_cells(totals, portfolio.base_currency)

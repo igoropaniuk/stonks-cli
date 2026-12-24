@@ -1,10 +1,15 @@
 """Domain models for the stonks portfolio tracker."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from typing import TYPE_CHECKING
 
 from stonks_cli.bonds import BondInfo, accrued_interest, clean_value
 from stonks_cli.market_session import Session
+
+if TYPE_CHECKING:
+    from stonks_cli.market import Quote
 
 BOND_ASSET_TYPE = "bond"
 
@@ -422,9 +427,7 @@ class PortfolioTotals:
 
 def portfolio_totals(
     portfolio: "Portfolio",
-    prices: dict[str, float],
-    prev_closes: dict[str, float],
-    sessions: dict[str, str],
+    quotes: "Mapping[str, Quote]",
     rates: dict[str, float],
 ) -> PortfolioTotals:
     """Return the :class:`PortfolioTotals` of *portfolio* in base currency.
@@ -434,9 +437,7 @@ def portfolio_totals(
 
     Args:
         portfolio: The portfolio to sum up.
-        prices: Last prices keyed by symbol.
-        prev_closes: Previous closing prices keyed by symbol.
-        sessions: Market session labels keyed by symbol.
+        quotes: Market quotes keyed by symbol.
         rates: Forex conversion rates to base currency, keyed by currency.
     """
     cost: float | None = 0.0
@@ -445,22 +446,19 @@ def portfolio_totals(
     any_chg = False
     for pos in portfolio.positions:
         rate = rates.get(pos.currency)
-        price = prices.get(pos.symbol)
+        quote = quotes.get(pos.symbol)
+        price = quote.price if quote else None
         if rate is None:
             cost = pnl = daily_chg = None
             break
         if cost is not None:
             cost += pos.cost_basis() * rate
-        if price is None:
+        if quote is None or price is None:
             pnl = daily_chg = None
             continue
         if pnl is not None:
             pnl += pos.unrealized_pnl(price) * rate
-        chg = daily_change_abs(
-            price,
-            prev_closes.get(pos.symbol),
-            sessions.get(pos.symbol, Session.REGULAR),
-        )
+        chg = quote.change_abs()
         if chg is not None and daily_chg is not None:
             daily_chg += pos.value_change(chg) * rate
             any_chg = True
@@ -474,26 +472,27 @@ def portfolio_totals(
     return PortfolioTotals(
         cost=cost,
         daily_chg=daily_chg if any_chg else None,
-        mkt_value=portfolio_total(portfolio, prices, rates),
+        mkt_value=portfolio_total(portfolio, quotes, rates),
         pnl=pnl,
     )
 
 
 def portfolio_total(
     portfolio: "Portfolio",
-    prices: dict[str, float],
+    quotes: "Mapping[str, Quote]",
     rates: dict[str, float],
 ) -> float | None:
     """Return the total portfolio value in base currency, or None if data is incomplete.
 
     Args:
         portfolio: The portfolio to value.
-        prices: Last prices keyed by symbol.
+        quotes: Market quotes keyed by symbol.
         rates: Forex conversion rates to base currency, keyed by position currency.
     """
     total = 0.0
     for pos in portfolio.positions:
-        price = prices.get(pos.symbol)
+        quote = quotes.get(pos.symbol)
+        price = quote.price if quote else None
         rate = rates.get(pos.currency)
         if price is None or rate is None:
             return None
@@ -508,7 +507,7 @@ def portfolio_total(
 
 def combined_portfolio_total(
     portfolios: "list[Portfolio]",
-    prices: dict[str, float],
+    quotes: "Mapping[str, Quote]",
     forex_rates: dict[str, dict[str, float]],
 ) -> tuple[float | None, str]:
     """Return ``(total, base_currency)`` summed across all *portfolios*.
@@ -526,7 +525,7 @@ def combined_portfolio_total(
 
     Args:
         portfolios: Loaded portfolios to aggregate.
-        prices: Last prices keyed by symbol (shared across all portfolios).
+        quotes: Market quotes keyed by symbol (shared across all portfolios).
         forex_rates: Nested forex map ``{base_currency: {position_currency: rate}}``.
     """
     if not portfolios:
@@ -535,7 +534,7 @@ def combined_portfolio_total(
     rates = forex_rates.get(base, {})
     total = 0.0
     for p in portfolios:
-        sub = portfolio_total(p, prices, rates)
+        sub = portfolio_total(p, quotes, rates)
         if sub is None:
             return None, base
         total += sub
