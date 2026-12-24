@@ -19,8 +19,8 @@ _MINIMAL = StockDetail(
     symbol="AAPL",
     name="Apple Inc.",
     performance={
-        "YTD Return": ("+ 8.14%", "- 3.08%"),
-        "1-Year Return": ("+ 17.81%", "+ 18.16%"),
+        "YTD Return": (8.14, -3.08),
+        "1-Year Return": (17.81, 18.16),
     },
     price_histories={},
     summary={
@@ -147,6 +147,14 @@ class TestPerformanceSection:
         out = _performance_section(_MINIMAL)
         assert "+ 8.14%" in out
         assert "- 3.08%" in out
+
+    def test_unknown_return_is_na(self):
+        detail = StockDetail(
+            **{**_MINIMAL.__dict__, "performance": {"5-Year Return": (None, 69.4)}}
+        )
+        out = _performance_section(detail)
+        assert "N/A" in out
+        assert "+ 69.40%" in out
 
     def test_contains_section_header(self):
         out = _performance_section(_MINIMAL)

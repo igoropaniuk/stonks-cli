@@ -19,7 +19,7 @@ from stonks_cli.helpers import (
     kv_row,
     nice_yticks,
 )
-from stonks_cli.stock_detail import StockDetail, StockDetailFetcher
+from stonks_cli.stock_detail import StockDetail, StockDetailFetcher, fmt_return
 
 logger = logging.getLogger(__name__)
 
@@ -163,20 +163,17 @@ class StockDetailScreen(
             row.mount(card)
             card.mount(Static(label, classes="perf-card-title"))
 
-            neg = "perf-negative"
-            pos = "perf-positive"
-            stock_cls = neg if stock_ret.startswith("-") else pos
-            sp_cls = neg if sp_ret.startswith("-") else pos
-
-            stock_row = Horizontal(classes="kv-row")
-            card.mount(stock_row)
-            stock_row.mount(Static(d.symbol, classes="kv-label"))
-            stock_row.mount(Static(stock_ret, classes=stock_cls))
-
-            sp_row = Horizontal(classes="kv-row")
-            card.mount(sp_row)
-            sp_row.mount(Static("S&P 500", classes="kv-label"))
-            sp_row.mount(Static(sp_ret, classes=sp_cls))
+            for name, ret in ((d.symbol, stock_ret), ("S&P 500", sp_ret)):
+                neg = ret is not None and ret < 0
+                kv = Horizontal(classes="kv-row")
+                card.mount(kv)
+                kv.mount(Static(name, classes="kv-label"))
+                kv.mount(
+                    Static(
+                        fmt_return(ret),
+                        classes="perf-negative" if neg else "perf-positive",
+                    )
+                )
 
     def _mount_price_chart(self, parent: Widget, d: StockDetail) -> None:
         if not d.price_histories:

@@ -105,10 +105,18 @@ def _fiscal_quarter(ts) -> str:
     return f"Q{q} FY{year % 100}"
 
 
-def _trailing_return(hist) -> str:
-    """Calculate trailing total return from a price history DataFrame."""
-    if hist is None or hist.empty:
+def fmt_return(pct: float | None) -> str:
+    """Format a trailing return in percent, e.g. ``+ 8.14%``."""
+    if pct is None:
         return "N/A"
+    sign = "+ " if pct >= 0 else "- "
+    return f"{sign}{abs(pct):.2f}%"
+
+
+def _trailing_return(hist) -> float | None:
+    """Return the trailing total return in percent of a price history."""
+    if hist is None or hist.empty:
+        return None
     try:
         # yfinance sometimes returns trailing rows with ``NaN`` ``Close``
         # for an incomplete current session.  Drop NaN rows before reading
@@ -116,27 +124,25 @@ def _trailing_return(hist) -> str:
         # return render as ``- nan%`` in the UI.
         closes = hist["Close"].dropna()
         if len(closes) < 2:
-            return "N/A"
+            return None
         first = float(closes.iloc[0])
         last = float(closes.iloc[-1])
         # ``isfinite`` (rather than just ``isnan``) also rejects ``±inf``
         # so a stray infinite close doesn't render as ``- inf%`` -- matches
         # the convention already used by ``_finite`` above.
         if first == 0 or not math.isfinite(first) or not math.isfinite(last):
-            return "N/A"
-        ret = (last - first) / first * 100
-        sign = "+ " if ret >= 0 else "- "
-        return f"{sign}{abs(ret):.2f}%"
+            return None
+        return (last - first) / first * 100
     except (KeyError, IndexError, TypeError):
-        return "N/A"
+        return None
 
 
 def _calc_performance(
     symbol: str,
-) -> dict[str, tuple[str, str]]:
-    """Compute trailing returns for *symbol* vs S&P 500 (^GSPC).
+) -> dict[str, tuple[float | None, float | None]]:
+    """Compute trailing returns in percent for *symbol* vs S&P 500 (^GSPC).
 
-    Returns a dict like ``{"YTD Return": ("+8.14%", "+3.08%"), ...}``.
+    Returns a dict like ``{"YTD Return": (8.14, -3.08), ...}``.
     """
     periods = {
         "YTD Return": "ytd",
@@ -144,7 +150,7 @@ def _calc_performance(
         "3-Year Return": "3y",
         "5-Year Return": "5y",
     }
-    result: dict[str, tuple[str, str]] = {}
+    result: dict[str, tuple[float | None, float | None]] = {}
     try:
         stock_ticker = yf.Ticker(symbol, session=yf_session())
         sp_ticker = yf.Ticker("^GSPC", session=yf_session())
@@ -169,7 +175,8 @@ class StockDetail:
     symbol: str
     name: str  # full company/fund name
     # Performance overview (trailing returns vs S&P 500)
-    performance: dict[str, tuple[str, str]]  # label -> (stock_return, sp500_return)
+    # label -> (stock return, S&P 500 return) in percent; None if unknown
+    performance: dict[str, tuple[float | None, float | None]]
     # Price history per period: label -> (dates, closes)
     price_histories: dict[str, tuple[list[str], list[float]]]
     # Financial summary (label -> formatted value)
