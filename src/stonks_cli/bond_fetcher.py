@@ -24,7 +24,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import TypeVar
@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from stonks_cli.bonds import BondInfo, price_from_yield
+from stonks_cli.quote import Quote
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +83,24 @@ SOURCE_DESCRIPTION: dict[BondSource, str] = {
 }
 
 
-@dataclass(frozen=True)
-class BondQuote:
-    """A clean price in percent of par and where it came from."""
+@dataclass(frozen=True, kw_only=True)
+class BondQuote(Quote):
+    """A bond's clean price in percent of par, and where it came from.
 
-    price: float
-    prev_close: float | None
+    End-of-day data: the session stays regular, so the dashboard shows no
+    badge and no STALE flag.
+    """
+
+    # field() keeps the price required: a bare annotation would inherit
+    # Quote's None default.
+    price: float = field()
     source: BondSource
-    as_of: date | None  # date of the underlying data; None for manual prices
+    as_of: date | None = None  # date of the underlying data; None if manual
+
+    @property
+    def source_label(self) -> str:
+        """Return the short source label shown in the Exchange column."""
+        return SOURCE_LABEL[self.source]
 
 
 YieldCurve = dict[float, float]  # tenor in years -> par yield in percent
@@ -260,7 +271,7 @@ class BondPriceFetcher:
 
         for symbol, bond in bonds.items():
             if bond.price is not None:
-                quotes[symbol] = BondQuote(bond.price, None, BondSource.MANUAL, None)
+                quotes[symbol] = BondQuote(price=bond.price, source=BondSource.MANUAL)
             elif is_treasury(bond):
                 pending[symbol] = bond
             else:

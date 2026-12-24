@@ -110,7 +110,7 @@ def check_portfolio(path: Path) -> Portfolio | None:
 
 def check_symbols(items: list[Position | WatchlistItem]) -> bool:
     """Probe each symbol and report any that cannot be fetched."""
-    from stonks_cli.bond_fetcher import SOURCE_LABEL, BondPriceFetcher
+    from stonks_cli.bond_fetcher import BondPriceFetcher
     from stonks_cli.bonds import BondInfo
     from stonks_cli.crypto_fetcher import CryptoFetcher
 
@@ -195,7 +195,7 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
             else:
                 _ok(
                     sym,
-                    f"price: {quote.price:.4f} ({SOURCE_LABEL[quote.source]})",
+                    f"price: {quote.price:.4f} ({quote.source_label})",
                 )
 
     return all_ok

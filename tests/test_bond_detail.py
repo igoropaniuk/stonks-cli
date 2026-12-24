@@ -19,7 +19,9 @@ from stonks_cli.models import Portfolio, Position
 
 SETTLE = date(2026, 10, 15)
 TERMS = BondInfo(maturity=date(2031, 9, 30), coupon=5.0, cusip="91282CRN3")
-QUOTE = BondQuote(99.75, 100.0, BondSource.FEDINVEST, date(2026, 10, 14))
+QUOTE = BondQuote(
+    price=99.75, prev_close=100.0, source=BondSource.FEDINVEST, as_of=date(2026, 10, 14)
+)
 SYMBOL = "UST5.0SEP31"
 
 
@@ -70,7 +72,7 @@ class TestBuildBondRows:
         assert info["Unrealized P&L"] == "-108.00"
 
     def test_manual_quote_has_no_previous_close(self):
-        manual = BondQuote(100.47, None, BondSource.MANUAL, None)
+        manual = BondQuote(price=100.47, source=BondSource.MANUAL)
         info = _rows_as_dict(build_bond_rows(_bond_position(), manual, SETTLE))
         assert info["Source"] == "Manual price from the portfolio file"
         assert "Previous close" not in info
@@ -257,13 +259,8 @@ async def test_edit_form_prefills_bond_terms() -> None:
 
 def _bond_app(portfolio: Portfolio) -> PortfolioApp:
     app = PortfolioApp(portfolios=[portfolio])
-    app._snap = MarketSnapshot.from_maps(
-        prices={SYMBOL: QUOTE.price},
-        sessions={SYMBOL: "regular"},
-        prev_closes={SYMBOL: QUOTE.prev_close or 0.0},
-        exchange_codes={SYMBOL: "UST"},
-        forex_rates={"USD": {"USD": 1.0}},
-        bond_quotes={SYMBOL: QUOTE},
+    app._snap = MarketSnapshot(
+        quotes={SYMBOL: QUOTE}, forex_rates={"USD": {"USD": 1.0}}
     )
     return app
 

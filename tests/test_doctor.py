@@ -23,7 +23,12 @@ def _bond_fetcher(quotes: dict[str, BondQuote]) -> MagicMock:
 
 
 def test_priced_bond_passes_without_yfinance(capsys):
-    quote = BondQuote(99.75, 100.0, BondSource.FEDINVEST, date(2026, 10, 14))
+    quote = BondQuote(
+        price=99.75,
+        prev_close=100.0,
+        source=BondSource.FEDINVEST,
+        as_of=date(2026, 10, 14),
+    )
     fetcher = _bond_fetcher({"UST5.0SEP31": quote})
     with (
         patch("stonks_cli.bond_fetcher.BondPriceFetcher", return_value=fetcher),

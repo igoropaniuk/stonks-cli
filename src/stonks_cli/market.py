@@ -5,52 +5,16 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from stonks_cli.bond_fetcher import SOURCE_LABEL, BondPriceFetcher, BondQuote
+from stonks_cli.bond_fetcher import BondPriceFetcher
 from stonks_cli.bonds import BondInfo
 from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.exchanges import quote_price_divisor
 from stonks_cli.fetcher import PriceFetcher, QuoteInfo
 from stonks_cli.market_session import Session
-from stonks_cli.models import Portfolio, daily_change_abs, daily_change_pct
+from stonks_cli.models import Portfolio
+from stonks_cli.quote import NO_QUOTE, Quote
 
 logger = logging.getLogger(__name__)
-
-# Exchange-column label for a bond that no source could price.
-UNPRICED_BOND_LABEL = "Bond"
-
-
-@dataclass(frozen=True)
-class Quote:
-    """Market data for one symbol, as of one snapshot.
-
-    Attributes:
-        price: Last price in the major currency unit; None when no source
-            priced the symbol.
-        prev_close: Previous close in the same unit as *price*.
-        session: The :class:`Session` the price comes from.
-        exchange: Exchange code from yfinance, or the bond-source label.
-        bond: Source and as-of date of a bond price.
-    """
-
-    price: float | None = None
-    prev_close: float | None = None
-    session: str = Session.REGULAR
-    exchange: str | None = None
-    bond: BondQuote | None = None
-
-    def change_abs(self) -> float | None:
-        """Return today's change in price units, or None."""
-        return daily_change_abs(self.price, self.prev_close, self.session)
-
-    def change_pct(self) -> float | None:
-        """Return today's change in percent, or None."""
-        if self.price is None:
-            return None
-        return daily_change_pct(self.price, self.prev_close, self.session)
-
-
-# Returned for a symbol the snapshot knows nothing about.
-NO_QUOTE = Quote()
 
 
 @dataclass
@@ -68,7 +32,6 @@ class MarketSnapshot:
         sessions: dict[str, str] | None = None,
         prev_closes: dict[str, float] | None = None,
         exchange_codes: dict[str, str] | None = None,
-        bond_quotes: dict[str, BondQuote] | None = None,
         forex_rates: dict[str, dict[str, float]] | None = None,
     ) -> "MarketSnapshot":
         """Build a snapshot from per-field maps keyed by symbol."""
@@ -76,13 +39,8 @@ class MarketSnapshot:
         sessions = sessions or {}
         prev_closes = prev_closes or {}
         exchange_codes = exchange_codes or {}
-        bond_quotes = bond_quotes or {}
         symbols = (
-            prices.keys()
-            | sessions.keys()
-            | prev_closes.keys()
-            | exchange_codes.keys()
-            | bond_quotes.keys()
+            prices.keys() | sessions.keys() | prev_closes.keys() | exchange_codes.keys()
         )
         quotes = {
             sym: Quote(
@@ -90,7 +48,6 @@ class MarketSnapshot:
                 prev_close=prev_closes.get(sym),
                 session=sessions.get(sym, Session.REGULAR),
                 exchange=exchange_codes.get(sym),
-                bond=bond_quotes.get(sym),
             )
             for sym in symbols
         }
@@ -118,7 +75,6 @@ class _Fields:
     sessions: dict[str, str] = field(default_factory=dict)
     exchange_codes: dict[str, str] = field(default_factory=dict)
     prev_closes: dict[str, float] = field(default_factory=dict)
-    bond_quotes: dict[str, BondQuote] = field(default_factory=dict)
 
 
 def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
@@ -129,17 +85,6 @@ def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
             if pos.bond is not None and pos.symbol not in bonds:
                 bonds[pos.symbol] = pos.bond
     return bonds
-
-
-def _apply_bond_quotes(fields: _Fields, quotes: dict[str, BondQuote]) -> None:
-    for symbol, quote in quotes.items():
-        fields.prices[symbol] = quote.price
-        # End-of-day data: no live session, so no badge and no STALE flag.
-        fields.sessions[symbol] = Session.REGULAR
-        if quote.prev_close is not None:
-            fields.prev_closes[symbol] = quote.prev_close
-        fields.exchange_codes[symbol] = SOURCE_LABEL[quote.source]
-        fields.bond_quotes[symbol] = quote
 
 
 def _collect_asset_symbols(
@@ -269,11 +214,6 @@ def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
 
     _apply_quote_info(fields, fetcher.fetch_quote_info(all_symbols))
 
-    if bonds:
-        _apply_bond_quotes(fields, BondPriceFetcher().fetch_quotes(bonds))
-        for symbol in bonds:
-            fields.exchange_codes.setdefault(symbol, UNPRICED_BOND_LABEL)
-
     if crypto_symbols:
         cr_prices, cr_sessions, cr_prev = _fetch_crypto_data(
             fetcher, crypto_symbols, external_ids
@@ -282,11 +222,14 @@ def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
         fields.sessions.update(cr_sessions)
         fields.prev_closes.update(cr_prev)
 
-    return MarketSnapshot.from_maps(
+    snap = MarketSnapshot.from_maps(
         prices=fields.prices,
         sessions=fields.sessions,
         prev_closes=fields.prev_closes,
         exchange_codes=fields.exchange_codes,
-        bond_quotes=fields.bond_quotes,
         forex_rates=_fetch_forex_data(fetcher, portfolios),
     )
+    if bonds:
+        # A bond that no source could price gets no quote at all.
+        snap.quotes.update(BondPriceFetcher().fetch_quotes(bonds))
+    return snap

@@ -1,8 +1,12 @@
 """Tests for the row and TOTAL row helpers in stonks_cli.portfolio_table."""
 
+from datetime import date
+
 import pytest
 from rich.text import Text
 
+from stonks_cli.bond_fetcher import BondQuote, BondSource
+from stonks_cli.bonds import BondInfo
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import (
     CashPosition,
@@ -80,6 +84,40 @@ class TestRowCells:
         rows = build_row_data(PORTFOLIO, SNAP)
         for rd, tui in zip(rows, to_tui_rows(rows), strict=True):
             assert tuple(str(c) for c in tui.cells) == row_cells(rd)
+
+
+class TestBondExchangeCell:
+    BOND = BondInfo(maturity=date(2031, 9, 30), coupon=5.0)
+
+    def _exchange(self, snap: MarketSnapshot) -> str:
+        pos = Position("US-T", 1, 100.0, bond=self.BOND)
+        (rd,) = build_row_data(Portfolio(positions=[pos]), snap)
+        return rd.exchange
+
+    @pytest.mark.parametrize(
+        ("source", "label"),
+        [
+            (BondSource.FEDINVEST, "UST"),
+            (BondSource.CURVE, "UST model"),
+            # A dash in the symbol must not turn it into crypto.
+            (BondSource.MANUAL, "Manual"),
+        ],
+    )
+    def test_priced_bond_shows_its_source(self, source, label):
+        quote = BondQuote(price=99.0, source=source)
+        assert self._exchange(MarketSnapshot(quotes={"US-T": quote})) == label
+
+    def test_unpriced_bond_shows_bond(self):
+        assert self._exchange(MarketSnapshot()) == "Bond"
+
+    def test_bond_on_watchlist_shows_its_source(self):
+        portfolio = Portfolio(
+            positions=[Position("US-T", 1, 100.0, bond=self.BOND)],
+            watchlist=[WatchlistItem("US-T", asset_type="bond")],
+        )
+        quote = BondQuote(price=99.0, source=BondSource.MANUAL)
+        rows = build_row_data(portfolio, MarketSnapshot(quotes={"US-T": quote}))
+        assert [rd.exchange for rd in rows] == ["Manual", "Manual"]
 
 
 class TestTuiStyles:

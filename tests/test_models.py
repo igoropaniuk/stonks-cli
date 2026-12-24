@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from stonks_cli.bonds import BondInfo, clean_value
-from stonks_cli.market import MarketSnapshot, Quote
+from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import (
     CashPosition,
     Portfolio,
@@ -17,6 +17,7 @@ from stonks_cli.models import (
     portfolio_total,
     portfolio_totals,
 )
+from stonks_cli.quote import Quote
 
 
 def _quotes(

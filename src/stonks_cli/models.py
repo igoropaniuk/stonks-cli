@@ -9,7 +9,7 @@ from stonks_cli.bonds import BondInfo, accrued_interest, clean_value
 from stonks_cli.market_session import Session
 
 if TYPE_CHECKING:
-    from stonks_cli.market import Quote
+    from stonks_cli.quote import Quote
 
 BOND_ASSET_TYPE = "bond"
 

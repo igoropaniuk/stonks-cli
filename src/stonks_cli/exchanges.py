@@ -314,24 +314,17 @@ def exchange_label(
 ) -> str:
     """Return a short exchange name for *symbol*.
 
+    Bond positions are labelled by their price source in
+    :mod:`stonks_cli.portfolio_table`; a bond *ETF* tagged ``asset_type: bond``
+    has a real yfinance code and is resolved here like any other ticker.
+
     Resolution order:
-    1. asset_type == 'bond' with a     -> *exchange_code* as-is: the bond's
-       non-yfinance *exchange_code*       price source, e.g. "UST" or "Manual"
-    2. :func:`is_crypto_symbol`        -> "Crypto"
-    3. *exchange_code* in lookup table -> mapped display name
-    4. Known exchange suffix           -> short name from the suffix label table
-    5. Unknown suffix                  -> the raw suffix (e.g. "XY")
-    6. Plain US ticker, no code        -> "NYSE/NASDAQ"
+    1. :func:`is_crypto_symbol`        -> "Crypto"
+    2. *exchange_code* in lookup table -> mapped display name
+    3. Known exchange suffix           -> short name from the suffix label table
+    4. Unknown suffix                  -> the raw suffix (e.g. "XY")
+    5. Plain US ticker, no code        -> "NYSE/NASDAQ"
     """
-    # Bond positions carry their price-source label as the exchange code.
-    # A bond *ETF* tagged ``asset_type: bond`` has a real yfinance code and
-    # falls through to the normal mapping below.
-    if (
-        asset_type == "bond"
-        and exchange_code
-        and exchange_code not in _YF_CODE_TO_LABEL
-    ):
-        return exchange_code
     if is_crypto_symbol(symbol, asset_type):
         return "Crypto"
     if exchange_code and exchange_code in _YF_CODE_TO_LABEL:

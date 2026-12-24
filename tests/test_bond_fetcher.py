@@ -193,7 +193,7 @@ class TestFetchQuotes:
         manual = BondInfo(maturity=date(2031, 9, 30), coupon=5.0, price=100.47)
         fake = FakeTreasury()
         quotes = BondPriceFetcher(fake.client()).fetch_quotes({"B": manual}, SETTLE)
-        assert quotes == {"B": BondQuote(100.47, None, BondSource.MANUAL, None)}
+        assert quotes == {"B": BondQuote(price=100.47, source=BondSource.MANUAL)}
         assert fake.requests == []
 
     def test_manual_price_wins_over_cusip(self):
@@ -205,11 +205,18 @@ class TestFetchQuotes:
         )
         assert quotes["B"].source == BondSource.MANUAL
 
+    def test_quote_requires_a_price(self):
+        with pytest.raises(TypeError, match="price"):
+            BondQuote(source=BondSource.MANUAL)  # type: ignore[call-arg]
+
     def test_fedinvest_latest_and_previous_day(self):
         fake = _default_treasury()
         quotes = BondPriceFetcher(fake.client()).fetch_quotes({"B": UST}, SETTLE)
         assert quotes["B"] == BondQuote(
-            99.75, 100.0, BondSource.FEDINVEST, date(2026, 10, 14)
+            price=99.75,
+            prev_close=100.0,
+            source=BondSource.FEDINVEST,
+            as_of=date(2026, 10, 14),
         )
         # Today (Oct 15) is empty, so the fetcher walked back to Oct 14 and 13.
         assert fake.count("securityPriceDetail") == 3
