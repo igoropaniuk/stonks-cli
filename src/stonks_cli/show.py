@@ -1,87 +1,18 @@
 """CLI formatted output for portfolio show command."""
 
-from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import Portfolio, portfolio_totals
 from stonks_cli.portfolio_table import (
     TABLE_COLUMNS,
-    RowKind,
     build_row_data,
+    row_cells,
     total_row_cells,
 )
 
 
 def _collect_rows(portfolio: Portfolio, snap: MarketSnapshot) -> list[tuple[str, ...]]:
-    """Build plain-string row tuples for all portfolio items."""
-    rows: list[tuple[str, ...]] = []
-
-    for rd in build_row_data(portfolio, snap):
-        if rd.kind == RowKind.POSITION:
-            assert rd.qty is not None and rd.avg_cost is not None
-            if rd.last is None:
-                rows.append(
-                    (
-                        rd.symbol,
-                        rd.exchange,
-                        fmt_qty(rd.qty),
-                        f"{rd.avg_cost:.2f}",
-                        "N/A",
-                        "--",
-                        "--",
-                        "N/A",
-                        "N/A",
-                    )
-                )
-            else:
-                chg_abs = rd.chg_abs
-                chg_abs_str = f"{chg_abs:+.2f}" if chg_abs is not None else "--"
-                rows.append(
-                    (
-                        rd.symbol,
-                        rd.exchange,
-                        fmt_qty(rd.qty),
-                        f"{rd.avg_cost:.2f}",
-                        fmt_price(rd.last, rd.session),
-                        chg_abs_str,
-                        fmt_chg(rd.chg_pct),
-                        f"{rd.mkt_value:,.2f}",
-                        f"{rd.pnl:+,.2f}",
-                    )
-                )
-        elif rd.kind == RowKind.WATCHLIST:
-            chg_abs_w = rd.chg_abs
-            chg_abs_str_w = f"{chg_abs_w:+.2f}" if chg_abs_w is not None else "--"
-            rows.append(
-                (
-                    rd.symbol,
-                    rd.exchange,
-                    "-",
-                    "-",
-                    fmt_price(rd.last, rd.session),
-                    chg_abs_str_w,
-                    fmt_chg(rd.chg_pct),
-                    "-",
-                    "-",
-                )
-            )
-        else:  # CASH
-            assert rd.qty is not None
-            rate = rd.last if rd.last is not None else 1.0
-            rows.append(
-                (
-                    f"{rd.symbol} Cash",
-                    "-",
-                    f"{rd.qty:,.2f}",
-                    "1.00",
-                    f"{rate:.4f}",
-                    "--",
-                    "--",
-                    f"{rd.mkt_value:,.2f}" if rd.mkt_value is not None else "N/A",
-                    "-",
-                )
-            )
-
-    return rows
+    """Return the cells of every portfolio row, as the dashboard shows them."""
+    return [row_cells(rd) for rd in build_row_data(portfolio, snap)]
 
 
 def _render_table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:

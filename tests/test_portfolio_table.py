@@ -1,13 +1,115 @@
-"""Tests for the TOTAL row helpers in stonks_cli.portfolio_table."""
+"""Tests for the row and TOTAL row helpers in stonks_cli.portfolio_table."""
 
 import pytest
+from rich.text import Text
 
-from stonks_cli.models import PortfolioTotals
+from stonks_cli.market import MarketSnapshot
+from stonks_cli.models import (
+    CashPosition,
+    Portfolio,
+    PortfolioTotals,
+    Position,
+    WatchlistItem,
+)
 from stonks_cli.portfolio_table import (
     TABLE_COLUMNS,
+    build_row_data,
+    row_cells,
+    to_tui_rows,
     total_chg_pct,
     total_row_cells,
 )
+
+PORTFOLIO = Portfolio(
+    positions=[Position("AAPL", 10, 150.0), Position("DEAD", 2, 5.0)],
+    watchlist=[WatchlistItem("TSLA"), WatchlistItem("GONE")],
+    cash=[CashPosition("EUR", 1000.0), CashPosition("JPY", 5000.0)],
+)
+SNAP = MarketSnapshot.from_maps(
+    prices={"AAPL": 160.0, "TSLA": 240.0},
+    prev_closes={"AAPL": 150.0, "TSLA": 250.0},
+    sessions={"TSLA": "post"},
+    exchange_codes={"AAPL": "NMS", "TSLA": "NMS"},
+    forex_rates={"USD": {"USD": 1.0, "EUR": 1.1}},
+)
+
+
+def _cells() -> dict[str, tuple[str, ...]]:
+    return {rd.symbol: row_cells(rd) for rd in build_row_data(PORTFOLIO, SNAP)}
+
+
+class TestRowCells:
+    def test_priced_position(self):
+        assert _cells()["AAPL"] == (
+            "AAPL",
+            "NASDAQ",
+            "10",
+            "150.00",
+            "160.00",
+            "+10.00",
+            "+6.67%",
+            "1,600.00",
+            "+100.00",
+        )
+
+    def test_unpriced_position_shows_na(self):
+        cells = _cells()["DEAD"]
+        assert cells[4:] == ("N/A", "--", "--", "N/A", "N/A")
+
+    def test_watchlist_shows_dash_for_unused_columns(self):
+        cells = _cells()["TSLA"]
+        assert cells[2:] == ("--", "--", "240.00 AH", "-10.00", "-4.00%", "--", "--")
+        assert _cells()["GONE"][4:] == ("N/A", "--", "--", "--", "--")
+
+    def test_cash(self):
+        cells = _cells()
+        assert cells["EUR"] == (
+            "EUR",
+            "Cash",
+            "1,000.00",
+            "1.00",
+            "1.1000",
+            "--",
+            "--",
+            "1,100.00",
+            "--",
+        )
+        assert cells["JPY"][4:] == ("N/A", "--", "--", "N/A", "--")
+
+    def test_tui_cells_have_the_same_text(self):
+        rows = build_row_data(PORTFOLIO, SNAP)
+        for rd, tui in zip(rows, to_tui_rows(rows), strict=True):
+            assert tuple(str(c) for c in tui.cells) == row_cells(rd)
+
+
+class TestTuiStyles:
+    def _tui(self) -> dict[str, tuple]:
+        rows = to_tui_rows(build_row_data(PORTFOLIO, SNAP))
+        return {r.meta.symbol: r.cells for r in rows}
+
+    def test_position_changes_and_pnl_are_colored(self):
+        cells = self._tui()["AAPL"]
+        assert cells[5].style == "green"
+        assert cells[6].style == "green"
+        assert cells[8].style == "bold green"
+
+    def test_price_text_comes_from_row_cells(self, monkeypatch):
+        # The TUI styles the shared text instead of formatting the price again.
+        monkeypatch.setattr(
+            "stonks_cli.portfolio_table.fmt_price",
+            lambda last, session: "N/A" if last is None else f"{last:.4f} AH",
+        )
+        price = self._tui()["TSLA"][4]
+        assert price.plain == "240.0000 AH"
+        assert [(s.start, s.style) for s in price.spans] == [(9, "bold cyan")]
+
+    def test_watchlist_is_dim_but_keeps_badge_color(self):
+        cells = self._tui()["TSLA"]
+        assert cells[0].style == "dim"
+        assert cells[5].style == "dim red"
+        price = cells[4]
+        assert isinstance(price, Text)
+        assert any(span.style == "bold cyan" for span in price.spans)
 
 
 def _totals(**kwargs) -> PortfolioTotals:
