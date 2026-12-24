@@ -7,7 +7,14 @@ import pytest
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
-from stonks_cli.serialize import detail_data, portfolio_data, show_data, to_json
+from stonks_cli.news_fetcher import NewsItem
+from stonks_cli.serialize import (
+    detail_data,
+    news_data,
+    portfolio_data,
+    show_data,
+    to_json,
+)
 from tests.test_show_detail import _EMPTY, _MINIMAL
 
 PORTFOLIO = Portfolio(
@@ -138,6 +145,31 @@ class TestDetailData:
         assert data["next_eps_estimate"] is None
         assert data["earnings"] == []
         assert data["summary"] == {}
+
+
+class TestNewsData:
+    def test_items_with_utc_time(self):
+        item = NewsItem(
+            "Apple ships", "Reuters", "Dec 24 10:00", "https://x/1", 1766570400
+        )
+        assert news_data("aapl", [item]) == {
+            "symbol": "AAPL",
+            "items": [
+                {
+                    "headline": "Apple ships",
+                    "source": "Reuters",
+                    "url": "https://x/1",
+                    "published": "2025-12-24T10:00:00+00:00",
+                }
+            ],
+        }
+
+    def test_missing_time_is_null(self):
+        item = NewsItem("Apple ships", "Reuters", "", "https://x/1")
+        assert news_data("AAPL", [item])["items"][0]["published"] is None
+
+    def test_no_news(self):
+        assert news_data("AAPL", []) == {"symbol": "AAPL", "items": []}
 
 
 class TestToJson:

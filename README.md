@@ -497,6 +497,11 @@ stonks detail AAPL --json | jq '.valuation.trailingPE'
   recommendation counts.
 - Price histories behind the detail screen's charts are not included.
 
+`stonks feed SYMBOL --json` prints the headlines as
+`{"symbol": ..., "items": [{"headline", "source", "url", "published"}]}`,
+where `published` is an ISO 8601 time in UTC, or `null` when Yahoo gave
+none.
+
 ### Interactive dashboard (TUI)
 
 Running `stonks` without a subcommand launches the dashboard automatically.

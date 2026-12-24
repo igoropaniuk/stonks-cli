@@ -9,11 +9,13 @@ interface; add fields rather than renaming them.
 
 import json
 import math
+from datetime import UTC, datetime
 from typing import Any
 
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
 from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_totals
+from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import RowData, RowKind, build_row_data, total_chg_pct
 from stonks_cli.stock_detail import StockDetail
 
@@ -146,6 +148,29 @@ def detail_data(d: StockDetail) -> dict[str, Any]:
         },
         "valuation": _values(d.valuation),
         "financials": _values(d.financials),
+    }
+
+
+def news_data(symbol: str, items: list[NewsItem]) -> dict[str, Any]:
+    """Return the ``stonks feed --json`` document for *symbol*'s headlines.
+
+    ``published`` is an ISO 8601 time in UTC, None when Yahoo gave no time.
+    """
+    return {
+        "symbol": symbol.upper(),
+        "items": [
+            {
+                "headline": item.headline,
+                "source": item.source,
+                "url": item.url,
+                "published": (
+                    datetime.fromtimestamp(item.timestamp, tz=UTC).isoformat()
+                    if item.timestamp
+                    else None
+                ),
+            }
+            for item in items
+        ],
     }
 
 
