@@ -1,5 +1,6 @@
 """Tests for stonks_cli.main CLI commands."""
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -775,6 +776,33 @@ class TestShow:
         assert "+2,500.00" in result.output  # unrealized P&L
 
     @patch("stonks_cli.main.build_market_snapshot")
+    def test_json_output(self, mock_fetch, runner, portfolio_file):
+        invoke(runner, portfolio_file, "add", "AAPL", "100", "150.0")
+        mock_fetch.return_value = _mock_snapshot(
+            prices={"AAPL": 175.0},
+            exchange_codes={"AAPL": "NMS"},
+            forex_rates={"USD": {"USD": 1.0}},
+        )
+
+        result = invoke(runner, portfolio_file, "show", "--json")
+
+        assert result.exit_code == 0
+        (pf,) = json.loads(result.output)["portfolios"]
+        (row,) = pf["rows"]
+        assert row["symbol"] == "AAPL"
+        assert row["market_value"] == 17500.0
+        assert pf["totals"]["unrealized_pnl"] == 2500.0
+
+    @patch("stonks_cli.main.build_market_snapshot")
+    def test_json_output_for_empty_portfolio(self, mock_fetch, runner, portfolio_file):
+        result = invoke(runner, portfolio_file, "show", "--json")
+
+        assert result.exit_code == 0
+        (pf,) = json.loads(result.output)["portfolios"]
+        assert pf["rows"] == []
+        mock_fetch.assert_not_called()
+
+    @patch("stonks_cli.main.build_market_snapshot")
     def test_empty_portfolio_message(self, mock_fetch, runner, portfolio_file):
         result = invoke(runner, portfolio_file, "show")
 
@@ -986,6 +1014,17 @@ class TestDetail:
         mock_fmt.assert_called_once_with(sentinel)
 
     @patch("stonks_cli.stock_detail.StockDetailFetcher")
+    def test_detail_json_output(self, mock_fetcher_cls, runner):
+        from tests.test_show_detail import _MINIMAL
+
+        mock_fetcher_cls.return_value.fetch_stock_detail.return_value = _MINIMAL
+        result = runner.invoke(main, ["detail", "AAPL", "--json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert data["symbol"] == "AAPL"
+        assert data["valuation"]["trailingPE"] == 32.5
+
+    @patch("stonks_cli.stock_detail.StockDetailFetcher")
     @patch("stonks_cli.show_detail.format_detail")
     def test_detail_fetch_error_shows_click_exception(
         self, mock_fmt, mock_fetcher_cls, runner
@@ -1017,6 +1056,19 @@ class TestFeed:
         mock_fmt.return_value = "output"
         runner.invoke(main, ["feed", "MSFT"])
         mock_fetcher_cls.return_value.fetch.assert_called_once_with("MSFT", limit=10)
+
+    @patch("stonks_cli.news_fetcher.NewsFetcher")
+    def test_feed_json_output(self, mock_fetcher_cls, runner):
+        from stonks_cli.news_fetcher import NewsItem
+
+        mock_fetcher_cls.return_value.fetch.return_value = [
+            NewsItem("Apple ships", "Reuters", "Dec 24 10:00", "https://x/1", 1)
+        ]
+        result = runner.invoke(main, ["feed", "AAPL", "--json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert data["symbol"] == "AAPL"
+        assert data["items"][0]["headline"] == "Apple ships"
 
     @patch("stonks_cli.news_fetcher.NewsFetcher")
     @patch("stonks_cli.show_news.format_news")

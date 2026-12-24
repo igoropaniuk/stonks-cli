@@ -12,8 +12,9 @@ from stonks_cli.app import DEFAULT_REFRESH_INTERVAL, PortfolioApp
 from stonks_cli.exchanges import is_crypto_symbol
 from stonks_cli.helpers import fmt_qty
 from stonks_cli.log import setup_logging
-from stonks_cli.market import build_market_snapshot
+from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio
+from stonks_cli.serialize import show_data, to_json
 from stonks_cli.show import format_show_table
 from stonks_cli.storage import (
     PORTFOLIO_CONFIG_DIR,
@@ -273,18 +274,30 @@ def remove_cash(ctx: click.Context, currency: str, amount: float) -> None:
     click.echo(f"Removed {amount:.2f} {currency.upper()}")
 
 
+_JSON_OPTION = click.option(
+    "--json", "as_json", is_flag=True, help="Print JSON instead of text."
+)
+
+
 @main.command()
+@_JSON_OPTION
 @click.pass_context
-def show(ctx: click.Context) -> None:
+def show(ctx: click.Context, as_json: bool) -> None:
     """Print a snapshot of portfolio positions with current prices to stdout."""
     stores: list[PortfolioStore] = ctx.obj["stores"]
     portfolios = _load_portfolios(stores)
 
     if _is_empty(portfolios):
-        click.echo("Portfolio is empty.")
+        if as_json:
+            click.echo(to_json(show_data(portfolios, MarketSnapshot())))
+        else:
+            click.echo("Portfolio is empty.")
         return
 
     snap = build_market_snapshot(portfolios)
+    if as_json:
+        click.echo(to_json(show_data(portfolios, snap)))
+        return
 
     for i, portfolio in enumerate(portfolios):
         if len(portfolios) > 1:
@@ -299,7 +312,8 @@ def show(ctx: click.Context) -> None:
 
 @main.command()
 @click.argument("symbol")
-def detail(symbol: str) -> None:
+@_JSON_OPTION
+def detail(symbol: str, as_json: bool) -> None:
     """Print detailed financial information for SYMBOL to stdout."""
     from stonks_cli.show_detail import format_detail
     from stonks_cli.stock_detail import StockDetailFetcher
@@ -310,6 +324,11 @@ def detail(symbol: str) -> None:
         raise click.ClickException(
             f"Failed to fetch detail for {symbol.upper()}: {exc}"
         )
+    if as_json:
+        from stonks_cli.serialize import detail_data
+
+        click.echo(to_json(detail_data(d)))
+        return
     click.echo(format_detail(d))
 
 
@@ -318,7 +337,8 @@ def detail(symbol: str) -> None:
 @click.option(
     "--count", default=10, show_default=True, help="Number of articles to fetch."
 )
-def feed(symbol: str, count: int) -> None:
+@_JSON_OPTION
+def feed(symbol: str, count: int, as_json: bool) -> None:
     """Print the latest news articles for SYMBOL to stdout."""
     from stonks_cli.news_fetcher import NewsFetcher
     from stonks_cli.show_news import format_news
@@ -327,6 +347,11 @@ def feed(symbol: str, count: int) -> None:
         items = NewsFetcher().fetch(symbol, limit=count)
     except Exception as exc:
         raise click.ClickException(f"Failed to fetch news for {symbol.upper()}: {exc}")
+    if as_json:
+        from stonks_cli.serialize import news_data
+
+        click.echo(to_json(news_data(symbol, items)))
+        return
     click.echo(format_news(symbol, items))
 
 

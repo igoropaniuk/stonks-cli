@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `stonks show --json` prints the snapshot as JSON: raw prices, values and
+  totals per portfolio, with `null` for anything the table shows as `N/A`.
+- `stonks detail SYMBOL --json` prints the financial summary, returns,
+  earnings, analyst ratings and statistics as raw numbers.
+- `stonks feed SYMBOL --json` prints the headlines with their source,
+  link and publication time in UTC.
 - Portfolio history chart: press `g` on the TOTAL row to see what the
   current holdings were worth on each day over the last 1M to 5Y (`+`/`-`
   change the range), against a cost-basis line, with a summary of the
