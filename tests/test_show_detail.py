@@ -23,16 +23,12 @@ _MINIMAL = StockDetail(
         "1-Year Return": (17.81, 18.16),
     },
     price_histories={},
-    summary={
-        "Previous Close": "150.00",
-        "Open": "151.00",
-        "Volume": "1,000,000",
-    },
+    summary={"previousClose": 150.0, "open": 151.0, "volume": 1_000_000.0},
     eps_quarters=["Q1 FY25", "Q2 FY25"],
     eps_actual=[1.50, 1.60],
     eps_estimate=[1.45, 1.55],
     eps_diff=[0.05, 0.05],
-    next_earnings_date="Apr 30, 2025",
+    next_earnings_date=1746014400.0,
     next_eps_estimate=1.70,
     rev_quarters=["Q1 FY25", "Q2 FY25"],
     rev_values=[90.0, 95.0],
@@ -41,8 +37,8 @@ _MINIMAL = StockDetail(
     recommendations=[],
     recommendation_key="buy",
     num_analysts=36,
-    valuation={"Trailing P/E": "32.50"},
-    financials={"Profit Margin": "25.50%"},
+    valuation={"trailingPE": 32.5},
+    financials={"profitMargins": 0.255},
 )
 
 _EMPTY = StockDetail(
@@ -55,7 +51,7 @@ _EMPTY = StockDetail(
     eps_actual=[],
     eps_estimate=[],
     eps_diff=[],
-    next_earnings_date="N/A",
+    next_earnings_date=None,
     next_eps_estimate=None,
     rev_quarters=[],
     rev_values=[],

@@ -3,8 +3,10 @@
 import logging
 import math
 import zoneinfo
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NamedTuple
 
 import yfinance as yf
 
@@ -97,6 +99,98 @@ def _fmt_pct(v) -> str:
     return f"{f * 100:.2f}%" if f is not None else "N/A"
 
 
+def _fmt_date(ts) -> str:
+    """Format a Unix timestamp as a local date like ``Apr 30, 2025``."""
+    f = _finite(ts)
+    if f is None:
+        return "N/A"
+    return datetime.fromtimestamp(int(f)).strftime("%b %d, %Y")
+
+
+def _fmt_dividend(rate, yld) -> str:
+    r = _finite(rate)
+    y = _finite(yld)
+    if r is None or y is None:
+        return "N/A"
+    return f"{r:.2f} ({y * 100:.2f}%)"
+
+
+class DetailRow(NamedTuple):
+    """One labelled row of a detail table.
+
+    *keys* name the raw values the row shows, as yfinance's ``Ticker.info``
+    calls them; *fmt* takes those values in order and returns the cell text.
+    """
+
+    label: str
+    keys: tuple[str, ...]
+    fmt: Callable[..., str]
+
+
+# Earnings start date when Yahoo has one, else the earnings date itself.
+EARNINGS_KEY = "earningsTimestamp"
+
+SUMMARY_ROWS = (
+    DetailRow("Previous Close", ("previousClose",), _fmt_price),
+    DetailRow("Open", ("open",), _fmt_price),
+    DetailRow("Bid", ("bid", "bidSize"), _fmt_bid_ask),
+    DetailRow("Ask", ("ask", "askSize"), _fmt_bid_ask),
+    DetailRow("Day's Range", ("dayLow", "dayHigh"), _fmt_range),
+    DetailRow("52 Week Range", ("fiftyTwoWeekLow", "fiftyTwoWeekHigh"), _fmt_range),
+    DetailRow("Volume", ("volume",), _fmt_int),
+    DetailRow("Avg. Volume", ("averageVolume",), _fmt_int),
+    DetailRow("Market Cap (intraday)", ("marketCap",), _fmt_large),
+    DetailRow("Beta (5Y Monthly)", ("beta",), _fmt_dec),
+    DetailRow("PE Ratio (TTM)", ("trailingPE",), _fmt_dec),
+    DetailRow("EPS (TTM)", ("trailingEps",), _fmt_price),
+    DetailRow("Earnings Date (est.)", (EARNINGS_KEY,), _fmt_date),
+    DetailRow(
+        "Forward Dividend & Yield", ("dividendRate", "dividendYield"), _fmt_dividend
+    ),
+    DetailRow("Ex-Dividend Date", ("exDividendDate",), _fmt_date),
+    DetailRow("1y Target Est", ("targetMeanPrice",), _fmt_price),
+)
+
+VALUATION_ROWS = (
+    DetailRow("Market Cap", ("marketCap",), _fmt_large),
+    DetailRow("Enterprise Value", ("enterpriseValue",), _fmt_large),
+    DetailRow("Trailing P/E", ("trailingPE",), _fmt_dec),
+    DetailRow("Forward P/E", ("forwardPE",), _fmt_dec),
+    DetailRow("PEG Ratio (5yr expected)", ("pegRatio",), _fmt_dec),
+    DetailRow("Price/Sales (ttm)", ("priceToSalesTrailing12Months",), _fmt_dec),
+    DetailRow("Price/Book (mrq)", ("priceToBook",), _fmt_dec),
+    DetailRow("Enterprise Value/Revenue", ("enterpriseToRevenue",), _fmt_dec),
+    DetailRow("Enterprise Value/EBITDA", ("enterpriseToEbitda",), _fmt_dec),
+)
+
+FINANCIAL_ROWS = (
+    DetailRow("Profit Margin", ("profitMargins",), _fmt_pct),
+    DetailRow("Return on Assets (ttm)", ("returnOnAssets",), _fmt_pct),
+    DetailRow("Return on Equity (ttm)", ("returnOnEquity",), _fmt_pct),
+    DetailRow("Revenue (ttm)", ("totalRevenue",), _fmt_large),
+    DetailRow("Net Income Avail to Common (ttm)", ("netIncomeToCommon",), _fmt_large),
+    DetailRow("Diluted EPS (ttm)", ("trailingEps",), _fmt_price),
+    DetailRow("Total Cash (mrq)", ("totalCash",), _fmt_large),
+    DetailRow("Total Debt/Equity (mrq)", ("debtToEquity",), _fmt_dec),
+)
+
+
+def _raw_values(info: Mapping, rows: tuple[DetailRow, ...]) -> dict[str, float | None]:
+    """Return the finite value of every key *rows* show, None when missing."""
+    return {key: _finite(info.get(key)) for row in rows for key in row.keys}
+
+
+def format_rows(
+    values: Mapping[str, float | None], rows: tuple[DetailRow, ...]
+) -> list[tuple[str, str]]:
+    """Return ``(label, text)`` for each of *rows* that *values* has data for."""
+    return [
+        (row.label, row.fmt(*(values.get(k) for k in row.keys)))
+        for row in rows
+        if any(k in values for k in row.keys)
+    ]
+
+
 def _fiscal_quarter(ts) -> str:
     """Convert a pandas Timestamp to a fiscal quarter label like 'Q1 FY25'."""
     month = ts.month
@@ -179,14 +273,14 @@ class StockDetail:
     performance: dict[str, tuple[float | None, float | None]]
     # Price history per period: label -> (dates, closes)
     price_histories: dict[str, tuple[list[str], list[float]]]
-    # Financial summary (label -> formatted value)
-    summary: dict[str, str]
+    # Raw values keyed as in yfinance's Ticker.info; see SUMMARY_ROWS
+    summary: dict[str, float | None]
     # Earnings trends (quarterly)
     eps_quarters: list[str]
     eps_actual: list[float | None]
     eps_estimate: list[float | None]
     eps_diff: list[float | None]
-    next_earnings_date: str
+    next_earnings_date: float | None  # Unix timestamp
     next_eps_estimate: float | None
     # Revenue vs Earnings (quarterly)
     rev_quarters: list[str]
@@ -197,9 +291,21 @@ class StockDetail:
     recommendations: list[dict[str, int | str]]
     recommendation_key: str
     num_analysts: int
-    # Statistics
-    valuation: dict[str, str]
-    financials: dict[str, str]
+    # Statistics: raw values, see VALUATION_ROWS and FINANCIAL_ROWS
+    valuation: dict[str, float | None]
+    financials: dict[str, float | None]
+
+    def summary_rows(self) -> list[tuple[str, str]]:
+        """Return the financial summary as ``(label, text)`` rows."""
+        return format_rows(self.summary, SUMMARY_ROWS)
+
+    def valuation_rows(self) -> list[tuple[str, str]]:
+        """Return the valuation measures as ``(label, text)`` rows."""
+        return format_rows(self.valuation, VALUATION_ROWS)
+
+    def financial_rows(self) -> list[tuple[str, str]]:
+        """Return the financial highlights as ``(label, text)`` rows."""
+        return format_rows(self.financials, FINANCIAL_ROWS)
 
 
 # ---------------------------------------------------------------------------
@@ -244,58 +350,22 @@ class StockDetailFetcher:
         return result
 
     @staticmethod
-    def _fetch_summary(info: dict) -> dict[str, str]:
-        earnings_ts = _finite(info.get("earningsTimestampStart")) or _finite(
-            info.get("earningsTimestamp")
+    def _fetch_summary(info: dict) -> dict[str, float | None]:
+        values = _raw_values(info, SUMMARY_ROWS)
+        values[EARNINGS_KEY] = _finite(info.get("earningsTimestampStart")) or _finite(
+            info.get(EARNINGS_KEY)
         )
-        earnings_date = "N/A"
-        if earnings_ts is not None:
-            earnings_date = datetime.fromtimestamp(int(earnings_ts)).strftime(
-                "%b %d, %Y"
-            )
-
-        ex_div_ts = _finite(info.get("exDividendDate"))
-        ex_div_date = "N/A"
-        if ex_div_ts is not None:
-            ex_div_date = datetime.fromtimestamp(int(ex_div_ts)).strftime("%b %d, %Y")
-
-        div_rate = _finite(info.get("dividendRate"))
-        div_yield = _finite(info.get("dividendYield"))
-        if div_rate is not None and div_yield is not None:
-            fwd_div = f"{div_rate:.2f} ({div_yield * 100:.2f}%)"
-        else:
-            fwd_div = "N/A"
-
-        return {
-            "Previous Close": _fmt_price(info.get("previousClose")),
-            "Open": _fmt_price(info.get("open")),
-            "Bid": _fmt_bid_ask(info.get("bid"), info.get("bidSize")),
-            "Ask": _fmt_bid_ask(info.get("ask"), info.get("askSize")),
-            "Day's Range": _fmt_range(info.get("dayLow"), info.get("dayHigh")),
-            "52 Week Range": _fmt_range(
-                info.get("fiftyTwoWeekLow"), info.get("fiftyTwoWeekHigh")
-            ),
-            "Volume": _fmt_int(info.get("volume")),
-            "Avg. Volume": _fmt_int(info.get("averageVolume")),
-            "Market Cap (intraday)": _fmt_large(info.get("marketCap")),
-            "Beta (5Y Monthly)": _fmt_dec(info.get("beta")),
-            "PE Ratio (TTM)": _fmt_dec(info.get("trailingPE")),
-            "EPS (TTM)": _fmt_price(info.get("trailingEps")),
-            "Earnings Date (est.)": earnings_date,
-            "Forward Dividend & Yield": fwd_div,
-            "Ex-Dividend Date": ex_div_date,
-            "1y Target Est": _fmt_price(info.get("targetMeanPrice")),
-        }
+        return values
 
     @staticmethod
     def _fetch_earnings(
-        t: yf.Ticker, symbol: str, earnings_date: str
+        t: yf.Ticker, symbol: str, earnings_date: float | None
     ) -> tuple[
         list[str],
         list[float | None],
         list[float | None],
         list[float | None],
-        str,
+        float | None,
         float | None,
     ]:
         eps_quarters: list[str] = []
@@ -398,31 +468,10 @@ class StockDetailFetcher:
         return price_targets, recommendations, recommendation_key, num_analysts
 
     @staticmethod
-    def _fetch_statistics(info: dict) -> tuple[dict[str, str], dict[str, str]]:
-        valuation: dict[str, str] = {
-            "Market Cap": _fmt_large(info.get("marketCap")),
-            "Enterprise Value": _fmt_large(info.get("enterpriseValue")),
-            "Trailing P/E": _fmt_dec(info.get("trailingPE")),
-            "Forward P/E": _fmt_dec(info.get("forwardPE")),
-            "PEG Ratio (5yr expected)": _fmt_dec(info.get("pegRatio")),
-            "Price/Sales (ttm)": _fmt_dec(info.get("priceToSalesTrailing12Months")),
-            "Price/Book (mrq)": _fmt_dec(info.get("priceToBook")),
-            "Enterprise Value/Revenue": _fmt_dec(info.get("enterpriseToRevenue")),
-            "Enterprise Value/EBITDA": _fmt_dec(info.get("enterpriseToEbitda")),
-        }
-        financials: dict[str, str] = {
-            "Profit Margin": _fmt_pct(info.get("profitMargins")),
-            "Return on Assets (ttm)": _fmt_pct(info.get("returnOnAssets")),
-            "Return on Equity (ttm)": _fmt_pct(info.get("returnOnEquity")),
-            "Revenue (ttm)": _fmt_large(info.get("totalRevenue")),
-            "Net Income Avail to Common (ttm)": _fmt_large(
-                info.get("netIncomeToCommon")
-            ),
-            "Diluted EPS (ttm)": _fmt_price(info.get("trailingEps")),
-            "Total Cash (mrq)": _fmt_large(info.get("totalCash")),
-            "Total Debt/Equity (mrq)": _fmt_dec(info.get("debtToEquity")),
-        }
-        return valuation, financials
+    def _fetch_statistics(
+        info: dict,
+    ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+        return _raw_values(info, VALUATION_ROWS), _raw_values(info, FINANCIAL_ROWS)
 
     def fetch_stock_detail(self, symbol: str) -> StockDetail:
         """Fetch comprehensive detail for a single ticker."""
@@ -433,7 +482,7 @@ class StockDetailFetcher:
         sym = symbol.upper()
         price_histories = self._fetch_price_histories(t, sym)
         summary = self._fetch_summary(info)
-        earnings_date = summary.get("Earnings Date (est.)", "N/A")
+        earnings_date = summary.get(EARNINGS_KEY)
         (
             eps_quarters,
             eps_actual,
