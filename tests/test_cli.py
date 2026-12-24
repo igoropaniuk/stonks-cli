@@ -1014,6 +1014,17 @@ class TestDetail:
         mock_fmt.assert_called_once_with(sentinel)
 
     @patch("stonks_cli.stock_detail.StockDetailFetcher")
+    def test_detail_json_output(self, mock_fetcher_cls, runner):
+        from tests.test_show_detail import _MINIMAL
+
+        mock_fetcher_cls.return_value.fetch_stock_detail.return_value = _MINIMAL
+        result = runner.invoke(main, ["detail", "AAPL", "--json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert data["symbol"] == "AAPL"
+        assert data["valuation"]["trailingPE"] == 32.5
+
+    @patch("stonks_cli.stock_detail.StockDetailFetcher")
     @patch("stonks_cli.show_detail.format_detail")
     def test_detail_fetch_error_shows_click_exception(
         self, mock_fmt, mock_fetcher_cls, runner
