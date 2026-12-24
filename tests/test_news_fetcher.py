@@ -386,6 +386,21 @@ class TestFetch:
                 NewsFetcher().fetch("AAPL")
         assert "News search for AAPL failed" in caplog.text
 
+    def test_searches_when_ticker_news_is_all_stale(self, search):
+        """Ticker news with only articles past the age cutoff used to skip
+        the search fallback and leave the feed empty."""
+        stale = {
+            "content": {
+                **_RAW_ARTICLE["content"],
+                "pubDate": "2026-03-01T09:00:00Z",
+            }
+        }
+        search.return_value.news = [_SEARCH_ARTICLE]
+        with patch("yfinance.Ticker") as mock_ticker_cls:
+            mock_ticker_cls.return_value.news = [stale]
+            items = NewsFetcher().fetch("AAPL")
+        assert [i.headline for i in items] == ["Apple unveils new chip"]
+
     def test_no_search_when_ticker_news_has_articles(self, search):
         with patch("yfinance.Ticker") as mock_ticker_cls:
             mock_ticker_cls.return_value.news = [_RAW_ARTICLE]
