@@ -49,6 +49,7 @@ stonks demo # create demo portfolio
   - [Examples](#examples)
 - [Usage](#usage)
   - [Quick snapshot (stdout)](#quick-snapshot-stdout)
+  - [JSON output](#json-output)
   - [Interactive dashboard (TUI)](#interactive-dashboard-tui)
   - [Add a position](#add-a-position)
   - [Remove a position](#remove-a-position)
@@ -428,6 +429,54 @@ Unrealized P&L) plus the TOTAL row. Columns that do not apply to a row, such
 as Qty on a watchlist row, show `--`.
 Session badges (PRE/AH/CLS) are appended to the last price when applicable.
 If a price cannot be fetched, `N/A` is shown instead.
+
+### JSON output
+
+`stonks show --json` prints the same snapshot as JSON, for scripts and
+tools such as `jq`:
+
+```bash
+# Market value of every position, in its own currency
+stonks show --json | jq -r '.portfolios[].rows[]
+  | select(.kind == "position") | "\(.symbol) \(.market_value) \(.currency)"'
+```
+
+The document holds one entry per portfolio:
+
+```json
+{
+  "portfolios": [
+    {
+      "name": "main",
+      "base_currency": "USD",
+      "rows": [
+        {"kind": "position", "symbol": "AAPL", "exchange": "NASDAQ",
+         "currency": "USD", "quantity": 10.0, "avg_cost": 150.0,
+         "last_price": 160.0, "session": "regular", "daily_change": 10.0,
+         "daily_change_pct": 6.67, "market_value": 1600.0,
+         "unrealized_pnl": 100.0},
+        {"kind": "watchlist", "symbol": "TSLA", "exchange": "NASDAQ",
+         "last_price": 240.0, "session": "post", "daily_change": -10.0,
+         "daily_change_pct": -4.0},
+        {"kind": "cash", "currency": "EUR", "amount": 1000.0, "rate": 1.1,
+         "market_value": 1100.0}
+      ],
+      "totals": {"cost": 2600.0, "market_value": 2700.0,
+                 "daily_change": 100.0, "daily_change_pct": 3.85,
+                 "unrealized_pnl": 100.0}
+    }
+  ]
+}
+```
+
+- Numbers are raw, not rounded. A value the table shows as `N/A` or `--`
+  is `null`.
+- A position's prices and values are in its `currency`. Cash `market_value`
+  and all `totals` are in the portfolio's `base_currency`; `rate` converts
+  one unit of the cash currency to it.
+- `session` is `regular`, `pre`, `post`, `closed` or `stale`.
+- New fields may be added in later releases; existing ones keep their
+  names.
 
 ### Interactive dashboard (TUI)
 

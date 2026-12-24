@@ -1,5 +1,6 @@
 """Tests for stonks_cli.main CLI commands."""
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -773,6 +774,33 @@ class TestShow:
         assert "175.00" in result.output
         assert "17,500.00" in result.output  # market value
         assert "+2,500.00" in result.output  # unrealized P&L
+
+    @patch("stonks_cli.main.build_market_snapshot")
+    def test_json_output(self, mock_fetch, runner, portfolio_file):
+        invoke(runner, portfolio_file, "add", "AAPL", "100", "150.0")
+        mock_fetch.return_value = _mock_snapshot(
+            prices={"AAPL": 175.0},
+            exchange_codes={"AAPL": "NMS"},
+            forex_rates={"USD": {"USD": 1.0}},
+        )
+
+        result = invoke(runner, portfolio_file, "show", "--json")
+
+        assert result.exit_code == 0
+        (pf,) = json.loads(result.output)["portfolios"]
+        (row,) = pf["rows"]
+        assert row["symbol"] == "AAPL"
+        assert row["market_value"] == 17500.0
+        assert pf["totals"]["unrealized_pnl"] == 2500.0
+
+    @patch("stonks_cli.main.build_market_snapshot")
+    def test_json_output_for_empty_portfolio(self, mock_fetch, runner, portfolio_file):
+        result = invoke(runner, portfolio_file, "show", "--json")
+
+        assert result.exit_code == 0
+        (pf,) = json.loads(result.output)["portfolios"]
+        assert pf["rows"] == []
+        mock_fetch.assert_not_called()
 
     @patch("stonks_cli.main.build_market_snapshot")
     def test_empty_portfolio_message(self, mock_fetch, runner, portfolio_file):
