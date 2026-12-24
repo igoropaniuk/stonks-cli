@@ -17,6 +17,7 @@ from stonks_cli.helpers import (
     SCROLL_BINDINGS,
     ScrollableScreenMixin,
     ThreadGuardMixin,
+    downsample,
     kv_row,
     nice_yticks,
 )
@@ -132,20 +133,6 @@ class BacktestScreen(
     # Section builders
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _downsample(
-        values: list[float], dates: list[str], max_points: int = 500
-    ) -> tuple[list[float], list[str]]:
-        """Reduce data to at most *max_points* evenly-spaced samples."""
-        n = len(values)
-        if n <= max_points:
-            return values, dates
-        step = max(1, n // max_points)
-        idx = list(range(0, n, step))
-        if idx[-1] != n - 1:
-            idx.append(n - 1)
-        return [values[i] for i in idx], [dates[i] for i in idx]
-
     def _mount_growth_chart(self, parent: Widget, r: BacktestResult) -> None:
         if not r.portfolio_values:
             return
@@ -154,8 +141,8 @@ class BacktestScreen(
         parent.mount(chart)
         plt = chart.plt
 
-        pv, dates = self._downsample(r.portfolio_values, r.dates)
-        bv, _ = self._downsample(r.benchmark_values, r.dates)
+        pv, dates = downsample(r.portfolio_values, r.dates)
+        bv, _ = downsample(r.benchmark_values, r.dates)
 
         x = list(range(len(pv)))
         plt.plot(x, pv, label="Portfolio", marker="braille")

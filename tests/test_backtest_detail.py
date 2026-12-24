@@ -9,6 +9,7 @@ from stonks_cli.app import PortfolioApp
 from stonks_cli.backtest import BacktestResult
 from stonks_cli.backtest_detail import BacktestScreen
 from stonks_cli.dto import BacktestConfig
+from stonks_cli.helpers import downsample
 from stonks_cli.models import Portfolio, Position
 
 # ---------------------------------------------------------------------------
@@ -310,7 +311,7 @@ class TestDownsample:
     def test_no_downsample_when_within_limit(self):
         values = [1.0, 2.0, 3.0]
         dates = ["a", "b", "c"]
-        v, d = BacktestScreen._downsample(values, dates, max_points=10)
+        v, d = downsample(values, dates, max_points=10)
         assert v == values
         assert d == dates
 
@@ -318,7 +319,7 @@ class TestDownsample:
         n = 1000
         values = list(range(n))
         dates = [str(i) for i in range(n)]
-        v, d = BacktestScreen._downsample(values, dates, max_points=100)
+        v, d = downsample(values, dates, max_points=100)
         assert len(v) == 101
         assert len(v) == len(d)
         # First and last values preserved
@@ -328,7 +329,7 @@ class TestDownsample:
     def test_downsample_exact_boundary(self):
         values = [1.0] * 500
         dates = ["d"] * 500
-        v, d = BacktestScreen._downsample(values, dates, max_points=500)
+        v, d = downsample(values, dates, max_points=500)
         assert len(v) == 500
 
 

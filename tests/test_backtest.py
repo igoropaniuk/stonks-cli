@@ -11,12 +11,12 @@ from stonks_cli.backtest import (
     _best_worst_year,
     _cagr,
     _compute_weights,
-    _max_drawdown,
     _sharpe,
     run_backtest,
 )
 from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import BacktestConfig
+from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio, Position
 
 # ---------------------------------------------------------------------------
@@ -61,30 +61,30 @@ def _two_stock_portfolio() -> Portfolio:
 
 
 # ---------------------------------------------------------------------------
-# _max_drawdown
+# max_drawdown
 # ---------------------------------------------------------------------------
 
 
 class TestMaxDrawdown:
     def test_no_drawdown(self):
-        assert _max_drawdown([100, 110, 120, 130]) == 0.0
+        assert max_drawdown([100, 110, 120, 130]) == 0.0
 
     def test_simple_drawdown(self):
-        dd = _max_drawdown([100, 80, 90, 100])
+        dd = max_drawdown([100, 80, 90, 100])
         assert dd == pytest.approx(-20.0)
 
     def test_single_value(self):
-        assert _max_drawdown([100]) == 0.0
+        assert max_drawdown([100]) == 0.0
 
     def test_empty(self):
-        assert _max_drawdown([]) == 0.0
+        assert max_drawdown([]) == 0.0
 
     def test_full_drawdown(self):
-        dd = _max_drawdown([100, 50, 25])
+        dd = max_drawdown([100, 50, 25])
         assert dd == pytest.approx(-75.0)
 
     def test_recovery_after_drawdown(self):
-        dd = _max_drawdown([100, 60, 80, 50])
+        dd = max_drawdown([100, 60, 80, 50])
         # Peak 100 -> 50 = -50%
         assert dd == pytest.approx(-50.0)
 
