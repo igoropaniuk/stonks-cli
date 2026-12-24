@@ -57,35 +57,68 @@ NO_QUOTE = Quote()
 class MarketSnapshot:
     """All market data needed to render a portfolio view."""
 
-    prices: dict[str, float] = field(default_factory=dict)
-    sessions: dict[str, str] = field(default_factory=dict)
-    exchange_codes: dict[str, str] = field(default_factory=dict)
+    quotes: dict[str, Quote] = field(default_factory=dict)
     # Keyed by base currency, then by position currency.
     forex_rates: dict[str, dict[str, float]] = field(default_factory=dict)
-    prev_closes: dict[str, float] = field(default_factory=dict)
-    # Source and as-of date for each bond price, keyed by symbol.
-    bond_quotes: dict[str, BondQuote] = field(default_factory=dict)
 
-    @property
-    def quotes(self) -> dict[str, Quote]:
-        """Return one :class:`Quote` per symbol, built from the maps above."""
+    @classmethod
+    def from_maps(
+        cls,
+        prices: dict[str, float] | None = None,
+        sessions: dict[str, str] | None = None,
+        prev_closes: dict[str, float] | None = None,
+        exchange_codes: dict[str, str] | None = None,
+        bond_quotes: dict[str, BondQuote] | None = None,
+        forex_rates: dict[str, dict[str, float]] | None = None,
+    ) -> "MarketSnapshot":
+        """Build a snapshot from per-field maps keyed by symbol."""
+        prices = prices or {}
+        sessions = sessions or {}
+        prev_closes = prev_closes or {}
+        exchange_codes = exchange_codes or {}
+        bond_quotes = bond_quotes or {}
         symbols = (
-            self.prices.keys()
-            | self.sessions.keys()
-            | self.prev_closes.keys()
-            | self.exchange_codes.keys()
-            | self.bond_quotes.keys()
+            prices.keys()
+            | sessions.keys()
+            | prev_closes.keys()
+            | exchange_codes.keys()
+            | bond_quotes.keys()
         )
-        return {
+        quotes = {
             sym: Quote(
-                price=self.prices.get(sym),
-                prev_close=self.prev_closes.get(sym),
-                session=self.sessions.get(sym, Session.REGULAR),
-                exchange=self.exchange_codes.get(sym),
-                bond=self.bond_quotes.get(sym),
+                price=prices.get(sym),
+                prev_close=prev_closes.get(sym),
+                session=sessions.get(sym, Session.REGULAR),
+                exchange=exchange_codes.get(sym),
+                bond=bond_quotes.get(sym),
             )
             for sym in symbols
         }
+        return cls(quotes=quotes, forex_rates=forex_rates or {})
+
+    def quote(self, symbol: str) -> Quote:
+        """Return the quote for *symbol*, or an empty one."""
+        return self.quotes.get(symbol, NO_QUOTE)
+
+    def rates(self, base_currency: str) -> dict[str, float]:
+        """Return forex rates into *base_currency*, keyed by currency."""
+        return self.forex_rates.get(base_currency, {})
+
+    @property
+    def has_prices(self) -> bool:
+        """Return True when at least one symbol has a price."""
+        return any(q.price is not None for q in self.quotes.values())
+
+
+@dataclass
+class _Fields:
+    """Per-field maps filled while fetching, turned into quotes at the end."""
+
+    prices: dict[str, float] = field(default_factory=dict)
+    sessions: dict[str, str] = field(default_factory=dict)
+    exchange_codes: dict[str, str] = field(default_factory=dict)
+    prev_closes: dict[str, float] = field(default_factory=dict)
+    bond_quotes: dict[str, BondQuote] = field(default_factory=dict)
 
 
 def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
@@ -98,15 +131,15 @@ def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
     return bonds
 
 
-def _apply_bond_quotes(snap: MarketSnapshot, quotes: dict[str, BondQuote]) -> None:
+def _apply_bond_quotes(fields: _Fields, quotes: dict[str, BondQuote]) -> None:
     for symbol, quote in quotes.items():
-        snap.prices[symbol] = quote.price
+        fields.prices[symbol] = quote.price
         # End-of-day data: no live session, so no badge and no STALE flag.
-        snap.sessions[symbol] = Session.REGULAR
+        fields.sessions[symbol] = Session.REGULAR
         if quote.prev_close is not None:
-            snap.prev_closes[symbol] = quote.prev_close
-        snap.exchange_codes[symbol] = SOURCE_LABEL[quote.source]
-        snap.bond_quotes[symbol] = quote
+            fields.prev_closes[symbol] = quote.prev_close
+        fields.exchange_codes[symbol] = SOURCE_LABEL[quote.source]
+        fields.bond_quotes[symbol] = quote
 
 
 def _collect_asset_symbols(
@@ -172,7 +205,7 @@ def _fetch_crypto_data(
     return prices, sessions, prev_closes
 
 
-def _apply_quote_info(snap: MarketSnapshot, quote_info: dict[str, QuoteInfo]) -> None:
+def _apply_quote_info(fields: _Fields, quote_info: dict[str, QuoteInfo]) -> None:
     """Record exchange codes and convert minor-unit quotes to the major unit.
 
     LSE tickers are quoted in pence, Johannesburg in cents and Tel Aviv in
@@ -182,17 +215,17 @@ def _apply_quote_info(snap: MarketSnapshot, quote_info: dict[str, QuoteInfo]) ->
     """
     for symbol, info in quote_info.items():
         if info.exchange:
-            snap.exchange_codes[symbol] = info.exchange
+            fields.exchange_codes[symbol] = info.exchange
         divisor = quote_price_divisor(info.currency)
         if divisor == 1.0:
             continue
         logger.debug(
             "Scaling %s from %s to major unit (/%g)", symbol, info.currency, divisor
         )
-        if symbol in snap.prices:
-            snap.prices[symbol] /= divisor
-        if symbol in snap.prev_closes:
-            snap.prev_closes[symbol] /= divisor
+        if symbol in fields.prices:
+            fields.prices[symbol] /= divisor
+        if symbol in fields.prev_closes:
+            fields.prev_closes[symbol] /= divisor
 
 
 def _fetch_forex_data(
@@ -221,7 +254,7 @@ def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
     hardcoded.
     """
     fetcher = PriceFetcher()
-    snap = MarketSnapshot()
+    fields = _Fields()
 
     bonds = _collect_bonds(portfolios)
     asset_types, external_ids = _collect_asset_symbols(portfolios)
@@ -230,25 +263,30 @@ def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
     equity_symbols = [s for s in all_symbols if s not in crypto_symbols]
 
     eq_prices, eq_sessions, eq_prev = _fetch_equity_data(fetcher, equity_symbols)
-    snap.prices.update(eq_prices)
-    snap.sessions.update(eq_sessions)
-    snap.prev_closes.update(eq_prev)
+    fields.prices.update(eq_prices)
+    fields.sessions.update(eq_sessions)
+    fields.prev_closes.update(eq_prev)
 
-    _apply_quote_info(snap, fetcher.fetch_quote_info(all_symbols))
+    _apply_quote_info(fields, fetcher.fetch_quote_info(all_symbols))
 
     if bonds:
-        _apply_bond_quotes(snap, BondPriceFetcher().fetch_quotes(bonds))
+        _apply_bond_quotes(fields, BondPriceFetcher().fetch_quotes(bonds))
         for symbol in bonds:
-            snap.exchange_codes.setdefault(symbol, UNPRICED_BOND_LABEL)
+            fields.exchange_codes.setdefault(symbol, UNPRICED_BOND_LABEL)
 
     if crypto_symbols:
         cr_prices, cr_sessions, cr_prev = _fetch_crypto_data(
             fetcher, crypto_symbols, external_ids
         )
-        snap.prices.update(cr_prices)
-        snap.sessions.update(cr_sessions)
-        snap.prev_closes.update(cr_prev)
+        fields.prices.update(cr_prices)
+        fields.sessions.update(cr_sessions)
+        fields.prev_closes.update(cr_prev)
 
-    snap.forex_rates = _fetch_forex_data(fetcher, portfolios)
-
-    return snap
+    return MarketSnapshot.from_maps(
+        prices=fields.prices,
+        sessions=fields.sessions,
+        prev_closes=fields.prev_closes,
+        exchange_codes=fields.exchange_codes,
+        bond_quotes=fields.bond_quotes,
+        forex_rates=_fetch_forex_data(fetcher, portfolios),
+    )

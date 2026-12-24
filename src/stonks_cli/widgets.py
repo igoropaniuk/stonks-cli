@@ -164,21 +164,13 @@ class PortfolioTableWidget(Widget):
         assert portfolio is not None
         saved_cursor = table.cursor_coordinate
         table.clear()
-        rates = self._snap.forex_rates.get(portfolio.base_currency, {})
-        rows = to_tui_rows(
-            build_row_data(
-                portfolio,
-                self._snap.prices,
-                self._snap.sessions,
-                self._snap.prev_closes,
-                self._snap.exchange_codes,
-                rates,
-            )
-        )
+        rows = to_tui_rows(build_row_data(portfolio, self._snap))
         self._write_rows(table, self._apply_sort(rows))
         # The TOTAL row stays last regardless of sorting and has no
         # RowMeta, so edit/delete/detail actions ignore it.
-        totals = portfolio_totals(portfolio, self._snap.quotes, rates)
+        totals = portfolio_totals(
+            portfolio, self._snap.quotes, self._snap.rates(portfolio.base_currency)
+        )
         table.add_row(
             *total_row_cells(totals, portfolio.base_currency), key=TOTAL_ROW_KEY
         )

@@ -18,13 +18,9 @@ from rich.text import Text
 
 from stonks_cli.exchanges import exchange_label
 from stonks_cli.helpers import fmt_chg, fmt_qty
+from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import SESSION_BADGE, Session
-from stonks_cli.models import (
-    Portfolio,
-    PortfolioTotals,
-    daily_change_abs,
-    daily_change_pct,
-)
+from stonks_cli.models import Portfolio, PortfolioTotals
 
 TABLE_COLUMNS = (
     "Instrument",
@@ -68,77 +64,49 @@ class RowData:
     pnl: float | None  # unrealised P&L; None for watchlist/cash
 
 
-def _compute_change(
-    last: float | None,
-    prev_close: float | None,
-    session: str,
-) -> tuple[float | None, float | None]:
-    """Return ``(chg_pct, chg_abs)`` for a symbol's daily change."""
-    chg_pct = daily_change_pct(last, prev_close, session) if last is not None else None
-    return chg_pct, daily_change_abs(last, prev_close, session)
-
-
-def build_row_data(
-    portfolio: Portfolio,
-    prices: dict[str, float],
-    sessions: dict[str, str],
-    prev_closes: dict[str, float],
-    exchange_codes: dict[str, str],
-    rates: dict[str, float],
-) -> list[RowData]:
+def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
     """Return one :class:`RowData` per portfolio item (positions, watchlist, cash).
 
     Args:
         portfolio: The portfolio to compute rows for.
-        prices: Last prices keyed by symbol.
-        sessions: Market session labels keyed by symbol.
-        prev_closes: Previous closing prices keyed by symbol.
-        exchange_codes: yfinance exchange codes keyed by symbol.
-        rates: FX rates to base currency, keyed by position/cash currency.
+        snap: Market data; forex rates are taken for the portfolio's base
+            currency.
     """
     rows: list[RowData] = []
+    rates = snap.rates(portfolio.base_currency)
 
     for pos in portfolio.positions:
-        last = prices.get(pos.symbol)
-        prev_close = prev_closes.get(pos.symbol)
-        session = sessions.get(pos.symbol, Session.REGULAR)
-        chg_pct, chg_abs = _compute_change(last, prev_close, session)
+        quote = snap.quote(pos.symbol)
+        last = quote.price
         rows.append(
             RowData(
                 kind=RowKind.POSITION,
                 symbol=pos.symbol,
-                exchange=exchange_label(
-                    pos.symbol, exchange_codes.get(pos.symbol), pos.asset_type
-                ),
+                exchange=exchange_label(pos.symbol, quote.exchange, pos.asset_type),
                 qty=pos.quantity,
                 avg_cost=pos.avg_cost,
                 last=last,
-                session=session,
-                chg_pct=chg_pct,
-                chg_abs=chg_abs,
+                session=quote.session,
+                chg_pct=quote.change_pct(),
+                chg_abs=quote.change_abs(),
                 mkt_value=pos.market_value(last) if last is not None else None,
                 pnl=pos.unrealized_pnl(last) if last is not None else None,
             )
         )
 
     for item in portfolio.watchlist:
-        last = prices.get(item.symbol)
-        prev_close = prev_closes.get(item.symbol)
-        session = sessions.get(item.symbol, Session.REGULAR)
-        chg_pct, chg_abs = _compute_change(last, prev_close, session)
+        quote = snap.quote(item.symbol)
         rows.append(
             RowData(
                 kind=RowKind.WATCHLIST,
                 symbol=item.symbol,
-                exchange=exchange_label(
-                    item.symbol, exchange_codes.get(item.symbol), item.asset_type
-                ),
+                exchange=exchange_label(item.symbol, quote.exchange, item.asset_type),
                 qty=None,
                 avg_cost=None,
-                last=last,
-                session=session,
-                chg_pct=chg_pct,
-                chg_abs=chg_abs,
+                last=quote.price,
+                session=quote.session,
+                chg_pct=quote.change_pct(),
+                chg_abs=quote.change_abs(),
                 mkt_value=None,
                 pnl=None,
             )

@@ -257,7 +257,7 @@ async def test_edit_form_prefills_bond_terms() -> None:
 
 def _bond_app(portfolio: Portfolio) -> PortfolioApp:
     app = PortfolioApp(portfolios=[portfolio])
-    app._snap = MarketSnapshot(
+    app._snap = MarketSnapshot.from_maps(
         prices={SYMBOL: QUOTE.price},
         sessions={SYMBOL: "regular"},
         prev_closes={SYMBOL: QUOTE.prev_close or 0.0},

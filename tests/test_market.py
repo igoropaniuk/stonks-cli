@@ -9,11 +9,11 @@ import pytest
 from stonks_cli.bond_fetcher import BondQuote, BondSource
 from stonks_cli.bonds import BondInfo
 from stonks_cli.fetcher import QuoteInfo
-from stonks_cli.market import Quote, build_market_snapshot
+from stonks_cli.market import NO_QUOTE, MarketSnapshot, Quote, build_market_snapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 
 # ---------------------------------------------------------------------------
-# Quote
+# Quote and MarketSnapshot
 # ---------------------------------------------------------------------------
 
 
@@ -33,6 +33,32 @@ class TestQuote:
         q = Quote(price=110.0, prev_close=100.0, session=session)
         assert q.change_abs() is None
         assert q.change_pct() is None
+
+
+class TestMarketSnapshot:
+    def test_from_maps_merges_fields_per_symbol(self):
+        snap = MarketSnapshot.from_maps(
+            prices={"AAPL": 175.0},
+            sessions={"AAPL": "post"},
+            prev_closes={"AAPL": 172.0, "MSFT": 300.0},
+            exchange_codes={"MSFT": "NMS"},
+        )
+        assert snap.quote("AAPL") == Quote(
+            price=175.0, prev_close=172.0, session="post"
+        )
+        assert snap.quote("MSFT") == Quote(prev_close=300.0, exchange="NMS")
+
+    def test_unknown_symbol_gets_empty_quote(self):
+        assert MarketSnapshot().quote("NOPE") is NO_QUOTE
+
+    def test_rates_for_missing_base_are_empty(self):
+        snap = MarketSnapshot(forex_rates={"USD": {"EUR": 1.1}})
+        assert snap.rates("USD") == {"EUR": 1.1}
+        assert snap.rates("GBP") == {}
+
+    def test_has_prices_ignores_quotes_without_a_price(self):
+        assert not MarketSnapshot.from_maps(exchange_codes={"X": "NMS"}).has_prices
+        assert MarketSnapshot.from_maps(prices={"X": 1.0}).has_prices
 
 
 # ---------------------------------------------------------------------------
@@ -104,10 +130,10 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["AAPL"] == 175.0
-        assert snap.sessions["AAPL"] == "regular"
-        assert snap.exchange_codes["AAPL"] == "NMS"
-        assert snap.prev_closes["AAPL"] == 172.0
+        assert snap.quote("AAPL").price == 175.0
+        assert snap.quote("AAPL").session == "regular"
+        assert snap.quote("AAPL").exchange == "NMS"
+        assert snap.quote("AAPL").prev_close == 172.0
         fetcher.fetch_best_equity_prices.assert_called_once_with(["AAPL"])
 
     def test_equity_batch_fallback(self) -> None:
@@ -120,8 +146,8 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["MSFT"] == 310.0
-        assert snap.sessions["MSFT"] == "regular"
+        assert snap.quote("MSFT").price == 310.0
+        assert snap.quote("MSFT").session == "regular"
 
     def test_equity_single_fallback(self) -> None:
         pos = Position(symbol="TSLA", quantity=2, avg_cost=200.0)
@@ -132,8 +158,8 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["TSLA"] == 250.0
-        assert snap.sessions["TSLA"] == "post"
+        assert snap.quote("TSLA").price == 250.0
+        assert snap.quote("TSLA").session == "post"
 
     def test_equity_single_fallback_none(self) -> None:
         pos = Position(symbol="DEAD", quantity=1, avg_cost=1.0)
@@ -142,7 +168,7 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert "DEAD" not in snap.prices
+        assert snap.quote("DEAD").price is None
 
     def test_crypto_coingecko_success(self) -> None:
         pos = Position(
@@ -159,9 +185,9 @@ class TestBuildMarketSnapshot:
         ):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["BTC-USD"] == 50000.0
-        assert snap.prev_closes["BTC-USD"] == 48000.0
-        assert snap.sessions["BTC-USD"] == "regular"
+        assert snap.quote("BTC-USD").price == 50000.0
+        assert snap.quote("BTC-USD").prev_close == 48000.0
+        assert snap.quote("BTC-USD").session == "regular"
 
     def test_crypto_http_status_error_fallback(self) -> None:
         pos = Position(
@@ -182,7 +208,7 @@ class TestBuildMarketSnapshot:
         ):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["ETH-USD"] == 2100.0
+        assert snap.quote("ETH-USD").price == 2100.0
         fetcher.fetch_prices.assert_called_with(["ETH-USD"])
 
     def test_crypto_request_error_fallback(self) -> None:
@@ -199,7 +225,7 @@ class TestBuildMarketSnapshot:
         ):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["SOL-USD"] == 120.0
+        assert snap.quote("SOL-USD").price == 120.0
 
     def test_crypto_unexpected_exception_logged(self) -> None:
         pos = Position(
@@ -217,7 +243,7 @@ class TestBuildMarketSnapshot:
 
         # The error is logged and yfinance is still tried for the symbol.
         fetcher.fetch_prices.assert_called_with(["XRP-USD"])
-        assert "XRP-USD" not in snap.prices  # yfinance mock had nothing either
+        assert snap.quote("XRP-USD").price is None  # yfinance mock had nothing either
 
     def test_external_ids_passed_to_crypto_fetcher(self) -> None:
         pos = Position(
@@ -261,7 +287,7 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["NVDA"] == 900.0
+        assert snap.quote("NVDA").price == 900.0
 
     def test_empty_portfolio(self) -> None:
         portfolio = _make_portfolio()
@@ -269,8 +295,7 @@ class TestBuildMarketSnapshot:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices == {}
-        assert snap.sessions == {}
+        assert snap.quotes == {}
 
 
 # ---------------------------------------------------------------------------
@@ -304,11 +329,11 @@ class TestBondsInSnapshot:
         fetcher.fetch_best_equity_prices.assert_called_once_with(["AAPL"])
         fetcher.fetch_quote_info.assert_called_once_with(["AAPL"])
         bond_fetcher.fetch_quotes.assert_called_once_with({"UST5.0SEP31": bond.bond})
-        assert snap.prices["UST5.0SEP31"] == 99.75
-        assert snap.prev_closes["UST5.0SEP31"] == 100.0
-        assert snap.sessions["UST5.0SEP31"] == "regular"
-        assert snap.exchange_codes["UST5.0SEP31"] == "UST"
-        assert snap.bond_quotes["UST5.0SEP31"] == quote
+        assert snap.quote("UST5.0SEP31").price == 99.75
+        assert snap.quote("UST5.0SEP31").prev_close == 100.0
+        assert snap.quote("UST5.0SEP31").session == "regular"
+        assert snap.quote("UST5.0SEP31").exchange == "UST"
+        assert snap.quote("UST5.0SEP31").bond == quote
 
     def test_unpriced_bond_is_labelled_bond(self):
         portfolio = _make_portfolio(positions=[self._bond_position()])
@@ -319,8 +344,8 @@ class TestBondsInSnapshot:
             patch("stonks_cli.market.BondPriceFetcher", return_value=bond_fetcher),
         ):
             snap = build_market_snapshot([portfolio])
-        assert "UST5.0SEP31" not in snap.prices
-        assert snap.exchange_codes["UST5.0SEP31"] == "Bond"
+        assert snap.quote("UST5.0SEP31").price is None
+        assert snap.quote("UST5.0SEP31").exchange == "Bond"
 
     def test_no_bonds_skips_bond_fetcher(self):
         portfolio = _make_portfolio(
@@ -351,14 +376,14 @@ class TestMinorUnitQuotes:
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["BP.L"] == pytest.approx(6.257)
-        assert snap.prev_closes["BP.L"] == pytest.approx(6.20)
-        assert snap.exchange_codes["BP.L"] == "LSE"
+        assert snap.quote("BP.L").price == pytest.approx(6.257)
+        assert snap.quote("BP.L").prev_close == pytest.approx(6.20)
+        assert snap.quote("BP.L").exchange == "LSE"
         # Other quotes untouched.
-        assert snap.prices["AAPL"] == 200.0
-        assert snap.prev_closes["AAPL"] == 198.0
+        assert snap.quote("AAPL").price == 200.0
+        assert snap.quote("AAPL").prev_close == 198.0
         # 100 shares x 6.257 GBP, not x 625.7.
-        assert bp.market_value(snap.prices["BP.L"]) == pytest.approx(625.7)
+        assert bp.market_value(snap.quote("BP.L").price) == pytest.approx(625.7)
 
     @pytest.mark.parametrize("currency", ["GBX", "ZAc", "ILA"])
     def test_other_minor_units(self, currency: str) -> None:
@@ -369,7 +394,7 @@ class TestMinorUnitQuotes:
         )
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([_make_portfolio(positions=[pos])])
-        assert snap.prices["X.Y"] == pytest.approx(10.0)
+        assert snap.quote("X.Y").price == pytest.approx(10.0)
 
     def test_real_pound_quote_is_not_scaled(self) -> None:
         pos = Position(symbol="X.L", quantity=1, avg_cost=1.0, currency="GBP")
@@ -379,7 +404,7 @@ class TestMinorUnitQuotes:
         )
         with patch("stonks_cli.market.PriceFetcher", return_value=fetcher):
             snap = build_market_snapshot([_make_portfolio(positions=[pos])])
-        assert snap.prices["X.L"] == 12.5
+        assert snap.quote("X.L").price == 12.5
 
 
 class TestCryptoPerSymbolFallback:
@@ -401,9 +426,9 @@ class TestCryptoPerSymbolFallback:
         ):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices["BTC-USD"] == 51000.0
-        assert snap.prev_closes["BTC-USD"] == 50000.0
-        assert snap.sessions["BTC-USD"] == "regular"
+        assert snap.quote("BTC-USD").price == 51000.0
+        assert snap.quote("BTC-USD").prev_close == 50000.0
+        assert snap.quote("BTC-USD").session == "regular"
         fetcher.fetch_prices.assert_called_once_with(["BTC-USD"])
         fetcher.fetch_previous_closes.assert_any_call(["BTC-USD"])
 
@@ -421,8 +446,9 @@ class TestCryptoPerSymbolFallback:
         ):
             snap = build_market_snapshot([portfolio])
 
-        assert snap.prices == {"BTC-USD": 50000.0, "ETH-USD": 2100.0}
-        assert snap.prev_closes["BTC-USD"] == 49000.0
+        assert snap.quote("BTC-USD").price == 50000.0
+        assert snap.quote("ETH-USD").price == 2100.0
+        assert snap.quote("BTC-USD").prev_close == 49000.0
         fetcher.fetch_prices.assert_called_once_with(["ETH-USD"])
 
     def test_nothing_fetched_when_coingecko_has_everything(self) -> None:

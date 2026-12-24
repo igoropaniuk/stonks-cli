@@ -17,7 +17,7 @@ from stonks_cli.forms import (
     TypeSelectScreen,
     WatchFormScreen,
 )
-from stonks_cli.market import MarketSnapshot
+from stonks_cli.market import MarketSnapshot, Quote
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import TABLE_COLUMNS
@@ -129,7 +129,9 @@ async def test_apply_snapshot_updates_table(portfolio: Portfolio) -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         app._apply_snapshot(
-            MarketSnapshot(prices={"AAPL": 200.0, "NVDA": 50.0}, forex_rates=USD_RATES)
+            MarketSnapshot.from_maps(
+                prices={"AAPL": 200.0, "NVDA": 50.0}, forex_rates=USD_RATES
+            )
         )
         await pilot.pause()
         table = app.query_one(DataTable)
@@ -425,7 +427,7 @@ async def test_apply_snapshot_sets_all_fields(portfolio: Portfolio) -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         app._apply_snapshot(
-            MarketSnapshot(
+            MarketSnapshot.from_maps(
                 prices={"AAPL": 170.0},
                 forex_rates=USD_RATES,
                 sessions={"AAPL": "pre"},
@@ -433,8 +435,8 @@ async def test_apply_snapshot_sets_all_fields(portfolio: Portfolio) -> None:
             )
         )
         await pilot.pause()
-        assert app._snap.sessions == {"AAPL": "pre"}
-        assert app._snap.exchange_codes == {"AAPL": "NMS"}
+        assert app._snap.quote("AAPL").session == "pre"
+        assert app._snap.quote("AAPL").exchange == "NMS"
         table = app.query_one(DataTable)
         assert "PRE" in str(table.get_cell_at((0, _COL_LAST)))
 
@@ -450,11 +452,11 @@ async def test_apply_snapshot_replaces_snap_atomically(
         forex_rates=USD_RATES,
         sessions={"AAPL": "post"},
     )
-    app._snap.exchange_codes = {"AAPL": "NMS"}
+    app._snap.quotes["AAPL"] = Quote(session="post", exchange="NMS")
 
     async with app.run_test() as pilot:
         await pilot.pause()
-        new_snap = MarketSnapshot(
+        new_snap = MarketSnapshot.from_maps(
             prices={"AAPL": 160.0}, forex_rates=USD_RATES, sessions={"AAPL": "post"}
         )
         app._apply_snapshot(new_snap)
@@ -465,7 +467,7 @@ async def test_apply_snapshot_replaces_snap_atomically(
 @pytest.mark.asyncio
 async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
     """_refresh_prices forwards the MarketSnapshot returned by build_market_snapshot."""
-    snap = MarketSnapshot(
+    snap = MarketSnapshot.from_maps(
         prices={"AAPL": 160.0, "NVDA": 90.0},
         sessions={"AAPL": "regular", "NVDA": "regular"},
         exchange_codes={"AAPL": "NMS", "NVDA": "NMS"},
@@ -482,10 +484,7 @@ async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
             await pilot.pause()
 
     mock_bms.assert_called_once_with([portfolio])
-    assert app._snap.prices == {"AAPL": 160.0, "NVDA": 90.0}
-    assert app._snap.sessions == {"AAPL": "regular", "NVDA": "regular"}
-    assert app._snap.exchange_codes == {"AAPL": "NMS", "NVDA": "NMS"}
-    assert app._snap.prev_closes == {"AAPL": 155.0, "NVDA": 85.0}
+    assert app._snap is snap
 
 
 @pytest.mark.asyncio
@@ -516,7 +515,7 @@ async def test_refresh_prices_missing_symbol_absent_from_prices(
     portfolio: Portfolio,
 ) -> None:
     """A symbol absent from the snapshot is absent from app.prices after refresh."""
-    snap = MarketSnapshot(
+    snap = MarketSnapshot.from_maps(
         prices={"AAPL": 160.0},  # NVDA missing
         sessions={"AAPL": "regular"},
         exchange_codes={},
@@ -532,7 +531,7 @@ async def test_refresh_prices_missing_symbol_absent_from_prices(
             _REAL_REFRESH_PRICES.__wrapped__(app)
             await pilot.pause()
 
-    assert "NVDA" not in app._snap.prices
+    assert app._snap.quote("NVDA").price is None
 
 
 @pytest.mark.asyncio
@@ -560,7 +559,7 @@ async def test_refresh_prices_clears_error_bar_on_success(
     portfolio: Portfolio,
 ) -> None:
     """A successful refresh clears a previously shown error."""
-    snap = MarketSnapshot(
+    snap = MarketSnapshot.from_maps(
         prices={"AAPL": 160.0, "NVDA": 90.0},
         sessions={},
         exchange_codes={},
@@ -591,7 +590,7 @@ async def test_refresh_prices_clears_error_bar_on_success(
 @pytest.mark.asyncio
 async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> None:
     """Shutdown-time call_from_thread failures are treated as a harmless race."""
-    snap = MarketSnapshot(
+    snap = MarketSnapshot.from_maps(
         prices={"AAPL": 160.0},
         sessions={"AAPL": "regular"},
         exchange_codes={},
@@ -613,7 +612,7 @@ async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> Non
             _REAL_REFRESH_PRICES.__wrapped__(app)
             await pilot.pause()
 
-    assert app._snap.prices == {}
+    assert not app._snap.has_prices
 
 
 @pytest.mark.asyncio
@@ -2594,7 +2593,7 @@ async def test_get_row_meta_unrelated_table_returns_none(
 @pytest.mark.asyncio
 async def test_refresh_prices_skipped_when_lock_held(portfolio: Portfolio) -> None:
     """_refresh_prices is a no-op when the refresh lock is already held."""
-    snap = MarketSnapshot(prices={"AAPL": 160.0}, forex_rates=USD_RATES)
+    snap = MarketSnapshot.from_maps(prices={"AAPL": 160.0}, forex_rates=USD_RATES)
 
     with patch("stonks_cli.app.build_market_snapshot", return_value=snap) as mock_bms:
         app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)

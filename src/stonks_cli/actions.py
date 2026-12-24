@@ -454,7 +454,7 @@ class PortfolioActionsMixin(_AppBase):
             from stonks_cli.bond_detail import BondDetailScreen
 
             self.push_screen(
-                BondDetailScreen(bond_pos, self._snap.bond_quotes.get(bond_pos.symbol))
+                BondDetailScreen(bond_pos, self._snap.quote(bond_pos.symbol).bond)
             )
             return
         self.push_screen(StockDetailScreen(meta.symbol))
