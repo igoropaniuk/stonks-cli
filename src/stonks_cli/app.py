@@ -86,11 +86,11 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
     ) -> None:
         super().__init__()
         self.portfolios = portfolios
-        self._snap = MarketSnapshot(
-            prices=prices or {},
-            forex_rates=forex_rates or {},
-            sessions=sessions or {},
-            prev_closes=prev_closes or {},
+        self._snap = MarketSnapshot.from_maps(
+            prices=prices,
+            forex_rates=forex_rates,
+            sessions=sessions,
+            prev_closes=prev_closes,
         )
         self.refresh_interval = refresh_interval
         self.stores = stores or []
@@ -234,7 +234,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
                 status.update(
                     "No positions yet.  Press 'a' to add your first position."
                 )
-            elif not self._snap.prices:
+            elif not self._snap.has_prices:
                 status.update("Obtaining market data...")
             else:
                 status.update("")

@@ -13,17 +13,9 @@ from stonks_cli.portfolio_table import (
 
 def _collect_rows(portfolio: Portfolio, snap: MarketSnapshot) -> list[tuple[str, ...]]:
     """Build plain-string row tuples for all portfolio items."""
-    rates = snap.forex_rates.get(portfolio.base_currency, {})
     rows: list[tuple[str, ...]] = []
 
-    for rd in build_row_data(
-        portfolio,
-        snap.prices,
-        snap.sessions,
-        snap.prev_closes,
-        snap.exchange_codes,
-        rates,
-    ):
+    for rd in build_row_data(portfolio, snap):
         if rd.kind == RowKind.POSITION:
             assert rd.qty is not None and rd.avg_cost is not None
             if rd.last is None:
@@ -110,8 +102,9 @@ def _render_table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
 def format_show_table(portfolio: Portfolio, snap: MarketSnapshot) -> str:
     """Build a plain-text table for a single portfolio."""
     rows = _collect_rows(portfolio, snap)
-    rates = snap.forex_rates.get(portfolio.base_currency, {})
-    totals = portfolio_totals(portfolio, snap.quotes, rates)
+    totals = portfolio_totals(
+        portfolio, snap.quotes, snap.rates(portfolio.base_currency)
+    )
     # Same TOTAL row as the dashboard, so both views agree.
     total_row = tuple(
         str(cell) for cell in total_row_cells(totals, portfolio.base_currency)

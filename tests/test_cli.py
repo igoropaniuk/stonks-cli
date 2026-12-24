@@ -746,7 +746,7 @@ def _mock_snapshot(
     prices, sessions=None, exchange_codes=None, forex_rates=None, prev_closes=None
 ):
     """Return a MarketSnapshot for use as a build_market_snapshot mock return value."""
-    return MarketSnapshot(
+    return MarketSnapshot.from_maps(
         prices=prices or {},
         sessions=sessions or {},
         exchange_codes=exchange_codes or {},

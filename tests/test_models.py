@@ -24,8 +24,8 @@ def _quotes(
     prev_closes: dict[str, float] | None = None,
     sessions: dict[str, str] | None = None,
 ) -> dict[str, Quote]:
-    return MarketSnapshot(
-        prices=prices, prev_closes=prev_closes or {}, sessions=sessions or {}
+    return MarketSnapshot.from_maps(
+        prices=prices, prev_closes=prev_closes, sessions=sessions
     ).quotes
 
 
