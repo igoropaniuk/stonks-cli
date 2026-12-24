@@ -210,7 +210,7 @@ class StockDetailScreen(
 
     def _mount_summary(self, parent: Widget, d: StockDetail) -> None:
         parent.mount(Label("  Financial Summary", classes="section-title"))
-        items = list(d.summary.items())
+        items = d.summary_rows()
         mid = (len(items) + 1) // 2
         left_items = items[:mid]
         right_items = items[mid:]
@@ -372,12 +372,12 @@ class StockDetailScreen(
             col = Vertical(classes="stats-col")
             row.mount(col)
             col.mount(Static("[b]Valuation Measures[/b]"))
-            for label, value in d.valuation.items():
+            for label, value in d.valuation_rows():
                 kv_row(col, label, value)
 
         if d.financials:
             col = Vertical(classes="stats-col")
             row.mount(col)
             col.mount(Static("[b]Financial Highlights[/b]"))
-            for label, value in d.financials.items():
+            for label, value in d.financial_rows():
                 kv_row(col, label, value)

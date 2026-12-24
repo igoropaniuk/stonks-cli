@@ -87,14 +87,14 @@ def format_detail(detail: StockDetail) -> str:
     parts = [
         f"{detail.symbol} -- {detail.name}",
         _section("Summary"),
-        _kv_table(list(detail.summary.items())),
+        _kv_table(detail.summary_rows()),
         _performance_section(detail),
         _eps_section(detail),
         _revenue_section(detail),
         _analyst_section(detail),
     ]
     if detail.valuation:
-        parts += [_section("Valuation"), _kv_table(list(detail.valuation.items()))]
+        parts += [_section("Valuation"), _kv_table(detail.valuation_rows())]
     if detail.financials:
-        parts += [_section("Financials"), _kv_table(list(detail.financials.items()))]
+        parts += [_section("Financials"), _kv_table(detail.financial_rows())]
     return "\n".join(p for p in parts if p)
