@@ -312,7 +312,8 @@ def show(ctx: click.Context, as_json: bool) -> None:
 
 @main.command()
 @click.argument("symbol")
-def detail(symbol: str) -> None:
+@_JSON_OPTION
+def detail(symbol: str, as_json: bool) -> None:
     """Print detailed financial information for SYMBOL to stdout."""
     from stonks_cli.show_detail import format_detail
     from stonks_cli.stock_detail import StockDetailFetcher
@@ -323,6 +324,11 @@ def detail(symbol: str) -> None:
         raise click.ClickException(
             f"Failed to fetch detail for {symbol.upper()}: {exc}"
         )
+    if as_json:
+        from stonks_cli.serialize import detail_data
+
+        click.echo(to_json(detail_data(d)))
+        return
     click.echo(format_detail(d))
 
 

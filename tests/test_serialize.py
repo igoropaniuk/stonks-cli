@@ -7,7 +7,8 @@ import pytest
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
-from stonks_cli.serialize import portfolio_data, show_data, to_json
+from stonks_cli.serialize import detail_data, portfolio_data, show_data, to_json
+from tests.test_show_detail import _EMPTY, _MINIMAL
 
 PORTFOLIO = Portfolio(
     name="main",
@@ -99,6 +100,44 @@ class TestPortfolioData:
         aapl = portfolio_data(Portfolio(positions=[Position("AAPL", 1, 1.0)]), snap)
         assert aapl["rows"][0]["last_price"] is None
         to_json(aapl)  # must not raise
+
+
+class TestDetailData:
+    def test_minimal_detail(self):
+        data = detail_data(_MINIMAL)
+        assert data["symbol"] == "AAPL"
+        assert data["name"] == "Apple Inc."
+        assert data["summary"]["previousClose"] == 150.0
+        assert data["performance"]["YTD Return"] == {"stock": 8.14, "sp500": -3.08}
+        assert data["earnings"][0] == {
+            "quarter": "Q1 FY25",
+            "eps_actual": 1.5,
+            "eps_estimate": 1.45,
+            "eps_difference": 0.05,
+        }
+        assert data["next_eps_estimate"] == 1.7
+        assert data["revenue"][1] == {
+            "quarter": "Q2 FY25",
+            "revenue_billions": 95.0,
+            "net_income_billions": 27.0,
+        }
+        assert data["analyst"] == {
+            "recommendation": "buy",
+            "analysts": 36,
+            "price_targets": {"low": 140.0, "mean": 180.0, "high": 220.0},
+            "recommendations": [],
+        }
+        assert data["valuation"] == {"trailingPE": 32.5}
+        assert data["financials"] == {"profitMargins": 0.255}
+        assert "price_histories" not in data
+        json.loads(to_json(data))
+
+    def test_unknown_values_are_null(self):
+        data = detail_data(_EMPTY)
+        assert data["analyst"]["recommendation"] is None
+        assert data["next_eps_estimate"] is None
+        assert data["earnings"] == []
+        assert data["summary"] == {}
 
 
 class TestToJson:

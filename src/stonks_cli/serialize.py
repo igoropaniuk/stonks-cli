@@ -15,6 +15,7 @@ from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
 from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_totals
 from stonks_cli.portfolio_table import RowData, RowKind, build_row_data, total_chg_pct
+from stonks_cli.stock_detail import StockDetail
 
 
 def _num(value: float | None) -> float | None:
@@ -93,6 +94,59 @@ def portfolio_data(portfolio: Portfolio, snap: MarketSnapshot) -> dict[str, Any]
 def show_data(portfolios: list[Portfolio], snap: MarketSnapshot) -> dict[str, Any]:
     """Return the ``stonks show --json`` document for *portfolios*."""
     return {"portfolios": [portfolio_data(p, snap) for p in portfolios]}
+
+
+def _values(values: dict[str, float | None]) -> dict[str, float | None]:
+    return {key: _num(value) for key, value in values.items()}
+
+
+def detail_data(d: StockDetail) -> dict[str, Any]:
+    """Return the ``stonks detail --json`` document for *d*.
+
+    Summary, valuation and financials keep yfinance's ``Ticker.info`` key
+    names; dates in them are Unix timestamps.  Returns are in percent and
+    revenue figures in billions, as the text output shows them.  Price
+    histories are left out.
+    """
+    return {
+        "symbol": d.symbol,
+        "name": d.name,
+        "summary": _values(d.summary),
+        "performance": {
+            label: {"stock": _num(stock), "sp500": _num(sp500)}
+            for label, (stock, sp500) in d.performance.items()
+        },
+        "earnings": [
+            {
+                "quarter": quarter,
+                "eps_actual": _num(actual),
+                "eps_estimate": _num(estimate),
+                "eps_difference": _num(diff),
+            }
+            for quarter, actual, estimate, diff in zip(
+                d.eps_quarters, d.eps_actual, d.eps_estimate, d.eps_diff
+            )
+        ],
+        "next_eps_estimate": _num(d.next_eps_estimate),
+        "revenue": [
+            {
+                "quarter": quarter,
+                "revenue_billions": _num(rev),
+                "net_income_billions": _num(earn),
+            }
+            for quarter, rev, earn in zip(d.rev_quarters, d.rev_values, d.earn_values)
+        ],
+        "analyst": {
+            "recommendation": (
+                None if d.recommendation_key == "N/A" else d.recommendation_key
+            ),
+            "analysts": d.num_analysts,
+            "price_targets": _values(dict(d.price_targets)),
+            "recommendations": d.recommendations,
+        },
+        "valuation": _values(d.valuation),
+        "financials": _values(d.financials),
+    }
 
 
 def to_json(data: Any) -> str:

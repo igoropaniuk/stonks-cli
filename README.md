@@ -478,6 +478,25 @@ The document holds one entry per portfolio:
 - New fields may be added in later releases; existing ones keep their
   names.
 
+`stonks detail SYMBOL --json` prints what `stonks detail` shows, as raw
+values:
+
+```bash
+stonks detail AAPL --json | jq '.valuation.trailingPE'
+```
+
+- `summary`, `valuation` and `financials` use the key names of yfinance's
+  `Ticker.info` (`previousClose`, `marketCap`, `trailingPE`,
+  `profitMargins`, ...). Dates in them, such as `earningsTimestamp`, are
+  Unix timestamps; ratios such as `profitMargins` are fractions (0.255 is
+  25.5%).
+- `performance` maps each period to the trailing return in percent of the
+  symbol (`stock`) and of the S&P 500 (`sp500`).
+- `earnings` lists EPS per quarter, `revenue` revenue and net income per
+  quarter in billions, and `analyst` the rating, price targets and
+  recommendation counts.
+- Price histories behind the detail screen's charts are not included.
+
 ### Interactive dashboard (TUI)
 
 Running `stonks` without a subcommand launches the dashboard automatically.
