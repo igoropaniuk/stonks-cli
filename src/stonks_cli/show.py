@@ -2,8 +2,13 @@
 
 from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
-from stonks_cli.models import Portfolio, portfolio_total
-from stonks_cli.portfolio_table import TABLE_COLUMNS, RowKind, build_row_data
+from stonks_cli.models import Portfolio, portfolio_totals
+from stonks_cli.portfolio_table import (
+    TABLE_COLUMNS,
+    RowKind,
+    build_row_data,
+    total_row_cells,
+)
 
 
 def _collect_rows(portfolio: Portfolio, snap: MarketSnapshot) -> list[tuple[str, ...]]:
@@ -87,13 +92,8 @@ def _collect_rows(portfolio: Portfolio, snap: MarketSnapshot) -> list[tuple[str,
     return rows
 
 
-def _render_table(
-    headers: tuple[str, ...],
-    rows: list[tuple[str, ...]],
-    total_label: str,
-    total_str: str,
-) -> str:
-    """Render a fixed-width text table with a right-aligned total line."""
+def _render_table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
+    """Render a fixed-width text table."""
     col_widths = [len(h) for h in headers]
     for row in rows:
         for i, cell in enumerate(row):
@@ -104,16 +104,6 @@ def _render_table(
     for row in rows:
         lines.append("  ".join(cell.ljust(w) for cell, w in zip(row, col_widths)))
 
-    # Align total value under the Mkt Value column.
-    mkt_value_idx = headers.index("Mkt Value")
-    pre_width = sum(col_widths[:mkt_value_idx]) + mkt_value_idx * 2
-    lines.append(
-        total_label
-        + " "
-        * (pre_width + col_widths[mkt_value_idx] - len(total_label) - len(total_str))
-        + total_str
-    )
-
     return "\n".join(lines)
 
 
@@ -121,11 +111,11 @@ def format_show_table(portfolio: Portfolio, snap: MarketSnapshot) -> str:
     """Build a plain-text table for a single portfolio."""
     rows = _collect_rows(portfolio, snap)
     rates = snap.forex_rates.get(portfolio.base_currency, {})
-    total = portfolio_total(portfolio, snap.prices, rates)
-    total_str = "N/A" if total is None else f"{total:,.2f}"
-    return _render_table(
-        TABLE_COLUMNS,
-        rows,
-        f"Total ({portfolio.base_currency})",
-        total_str,
+    totals = portfolio_totals(
+        portfolio, snap.prices, snap.prev_closes, snap.sessions, rates
     )
+    # Same TOTAL row as the dashboard, so both views agree.
+    total_row = tuple(
+        str(cell) for cell in total_row_cells(totals, portfolio.base_currency)
+    )
+    return _render_table(TABLE_COLUMNS, [*rows, total_row])

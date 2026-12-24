@@ -908,11 +908,11 @@ class TestShow:
 
         result = invoke(runner, portfolio_file, "show")
 
-        # Total line should contain N/A.
+        # TOTAL row shows "--" for a total it cannot compute.
         lines = result.output.strip().split("\n")
-        total_line = [ln for ln in lines if "Total" in ln]
+        total_line = [ln for ln in lines if ln.startswith("TOTAL")]
         assert total_line
-        assert "N/A" in total_line[0]
+        assert "--" in total_line[0]
 
     @patch("stonks_cli.main.build_market_snapshot")
     def test_daily_change_shown(self, mock_fetch, runner, portfolio_file):
@@ -1259,13 +1259,13 @@ class TestFormatShowTable:
         lines = table.split("\n")
         # All data lines should have the same length (padded).
         header_len = len(lines[0])
-        total_lines = [ln for ln in lines if ln.startswith("Total")]
-        assert total_lines, "Expected a Total line in the table output"
+        total_lines = [ln for ln in lines if ln.startswith("TOTAL")]
+        assert total_lines, "Expected a TOTAL row in the table output"
         for line in lines[1:]:
             if line.startswith("-"):
                 assert len(line) == header_len
                 continue
-            if line.startswith("Total"):
+            if line.startswith("TOTAL"):
                 break
             assert len(line) == header_len
 
