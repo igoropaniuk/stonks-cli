@@ -5,6 +5,7 @@ from datetime import date
 import pytest
 
 from stonks_cli.bonds import BondInfo, clean_value
+from stonks_cli.market import MarketSnapshot, Quote
 from stonks_cli.models import (
     CashPosition,
     Portfolio,
@@ -16,6 +17,16 @@ from stonks_cli.models import (
     portfolio_total,
     portfolio_totals,
 )
+
+
+def _quotes(
+    prices: dict[str, float],
+    prev_closes: dict[str, float] | None = None,
+    sessions: dict[str, str] | None = None,
+) -> dict[str, Quote]:
+    return MarketSnapshot(
+        prices=prices, prev_closes=prev_closes or {}, sessions=sessions or {}
+    ).quotes
 
 
 class TestCashPosition:
@@ -126,7 +137,9 @@ class TestPositionCurrency:
         # used to miss the lookup and blank the whole total.
         pos = Position(symbol="ASML.AS", quantity=2, avg_cost=1.0, currency="eur")
         total = portfolio_total(
-            Portfolio(positions=[pos]), {"ASML.AS": 100.0}, {"USD": 1.0, "EUR": 1.1}
+            Portfolio(positions=[pos]),
+            _quotes({"ASML.AS": 100.0}),
+            {"USD": 1.0, "EUR": 1.1},
         )
         assert total == pytest.approx(220.0)
 
@@ -407,22 +420,22 @@ class TestPortfolioTotal:
         )
         prices = {"AAPL": 200.0}
         rates = {"USD": 1.0}
-        assert portfolio_total(p, prices, rates) == pytest.approx(2500.0)
+        assert portfolio_total(p, _quotes(prices), rates) == pytest.approx(2500.0)
 
     def test_none_when_price_missing(self):
         p = Portfolio(positions=[Position("AAPL", 10, 150.0)])
-        assert portfolio_total(p, {}, {"USD": 1.0}) is None
+        assert portfolio_total(p, _quotes({}), {"USD": 1.0}) is None
 
     def test_none_when_position_rate_missing(self):
         p = Portfolio(positions=[Position("AAPL", 10, 150.0, currency="EUR")])
-        assert portfolio_total(p, {"AAPL": 200.0}, {}) is None
+        assert portfolio_total(p, _quotes({"AAPL": 200.0}), {}) is None
 
     def test_none_when_cash_rate_missing(self):
         p = Portfolio(cash=[CashPosition("EUR", 1000.0)])
-        assert portfolio_total(p, {}, {}) is None
+        assert portfolio_total(p, _quotes({}), {}) is None
 
     def test_empty_portfolio(self):
-        assert portfolio_total(Portfolio(), {}, {}) == pytest.approx(0.0)
+        assert portfolio_total(Portfolio(), _quotes({}), {}) == pytest.approx(0.0)
 
     def test_forex_conversion(self):
         p = Portfolio(
@@ -430,7 +443,9 @@ class TestPortfolioTotal:
         )
         prices = {"VOW3": 120.0}
         rates = {"EUR": 1.1}  # EUR -> USD
-        assert portfolio_total(p, prices, rates) == pytest.approx(5 * 120.0 * 1.1)
+        assert portfolio_total(p, _quotes(prices), rates) == pytest.approx(
+            5 * 120.0 * 1.1
+        )
 
 
 class TestDailyChangeAbs:
@@ -454,7 +469,7 @@ class TestPortfolioTotals:
         )
         prices = {"AAPL": 200.0, "NVDA": 90.0}
         prev = {"AAPL": 190.0, "NVDA": 92.0}
-        t = portfolio_totals(p, prices, prev, {}, {"USD": 1.0})
+        t = portfolio_totals(p, _quotes(prices, prev), {"USD": 1.0})
         assert t.cost == pytest.approx(1500.0 + 500.0 + 500.0)
         assert t.daily_chg == pytest.approx(10 * 10.0 + 5 * -2.0)
         assert t.mkt_value == pytest.approx(2000.0 + 450.0 + 500.0)
@@ -463,7 +478,7 @@ class TestPortfolioTotals:
 
     def test_converts_to_base_currency(self):
         p = Portfolio(positions=[Position("ASML", 10, 700.0, currency="EUR")])
-        t = portfolio_totals(p, {"ASML": 800.0}, {"ASML": 780.0}, {}, {"EUR": 1.1})
+        t = portfolio_totals(p, _quotes({"ASML": 800.0}, {"ASML": 780.0}), {"EUR": 1.1})
         assert t.cost == pytest.approx(7000.0 * 1.1)
         assert t.daily_chg == pytest.approx(200.0 * 1.1)
         assert t.mkt_value == pytest.approx(8000.0 * 1.1)
@@ -476,18 +491,18 @@ class TestPortfolioTotals:
         prices = {"AAPL": 200.0, "SAP.DE": 120.0}
         prev = {"AAPL": 190.0, "SAP.DE": 110.0}
         sessions = {"SAP.DE": "closed"}
-        t = portfolio_totals(p, prices, prev, sessions, {"USD": 1.0})
+        t = portfolio_totals(p, _quotes(prices, prev, sessions), {"USD": 1.0})
         assert t.daily_chg == pytest.approx(100.0)
 
     def test_daily_change_none_when_no_position_has_one(self):
         p = Portfolio(positions=[Position("AAPL", 10, 150.0)])
-        t = portfolio_totals(p, {"AAPL": 200.0}, {}, {}, {"USD": 1.0})
+        t = portfolio_totals(p, _quotes({"AAPL": 200.0}), {"USD": 1.0})
         assert t.daily_chg is None
         assert t.pnl == pytest.approx(500.0)
 
     def test_missing_price_keeps_cost_only(self):
         p = Portfolio(positions=[Position("AAPL", 10, 150.0)])
-        t = portfolio_totals(p, {}, {}, {}, {"USD": 1.0})
+        t = portfolio_totals(p, _quotes({}), {"USD": 1.0})
         assert t.cost == pytest.approx(1500.0)
         assert t.daily_chg is None
         assert t.mkt_value is None
@@ -495,7 +510,7 @@ class TestPortfolioTotals:
 
     def test_missing_rate_makes_everything_none(self):
         p = Portfolio(positions=[Position("ASML", 10, 700.0, currency="EUR")])
-        t = portfolio_totals(p, {"ASML": 800.0}, {"ASML": 780.0}, {}, {})
+        t = portfolio_totals(p, _quotes({"ASML": 800.0}, {"ASML": 780.0}), {})
         assert (t.cost, t.daily_chg, t.mkt_value, t.pnl) == (None, None, None, None)
 
     def test_missing_cash_rate_clears_cost(self):
@@ -503,13 +518,13 @@ class TestPortfolioTotals:
             positions=[Position("AAPL", 10, 150.0)],
             cash=[CashPosition("EUR", 100.0)],
         )
-        t = portfolio_totals(p, {"AAPL": 200.0}, {}, {}, {"USD": 1.0})
+        t = portfolio_totals(p, _quotes({"AAPL": 200.0}), {"USD": 1.0})
         assert t.cost is None
         assert t.pnl == pytest.approx(500.0)
 
     def test_watchlist_is_excluded(self):
         p = Portfolio(watchlist=[WatchlistItem("TSLA")])
-        t = portfolio_totals(p, {"TSLA": 250.0}, {"TSLA": 240.0}, {}, {})
+        t = portfolio_totals(p, _quotes({"TSLA": 250.0}, {"TSLA": 240.0}), {})
         assert t.cost == pytest.approx(0.0)
         assert t.daily_chg is None
         assert t.mkt_value == pytest.approx(0.0)
@@ -517,7 +532,7 @@ class TestPortfolioTotals:
 
 class TestCombinedPortfolioTotal:
     def test_empty_list_returns_none_usd(self):
-        total, base = combined_portfolio_total([], {}, {})
+        total, base = combined_portfolio_total([], _quotes({}), {})
         assert total is None
         assert base == "USD"
 
@@ -533,7 +548,7 @@ class TestCombinedPortfolioTotal:
         )
         prices = {"AAPL": 200.0, "NVDA": 120.0}
         forex = {"USD": {"USD": 1.0}}
-        total, base = combined_portfolio_total([p1, p2], prices, forex)
+        total, base = combined_portfolio_total([p1, p2], _quotes(prices), forex)
         # p1: 10*200 + 500 = 2500; p2: 5*120 = 600; combined = 3100
         assert total == pytest.approx(3100.0)
         assert base == "USD"
@@ -551,7 +566,7 @@ class TestCombinedPortfolioTotal:
         prices = {"VOW3": 200.0, "AAPL": 200.0}
         # rates keyed by aggregate base ("EUR") -> {pos_currency: multiplier}
         forex = {"EUR": {"EUR": 1.0, "USD": 0.9}}
-        total, base = combined_portfolio_total([p1, p2], prices, forex)
+        total, base = combined_portfolio_total([p1, p2], _quotes(prices), forex)
         # p1 in EUR: 1*200*1.0 = 200; p2 USD->EUR: 1*200*0.9 = 180; total 380
         assert total == pytest.approx(380.0)
         assert base == "EUR"
@@ -561,7 +576,7 @@ class TestCombinedPortfolioTotal:
         p2 = Portfolio(positions=[Position("MISSING", 1, 50.0)])
         prices = {"AAPL": 200.0}  # MISSING has no price
         forex = {"USD": {"USD": 1.0}}
-        total, base = combined_portfolio_total([p1, p2], prices, forex)
+        total, base = combined_portfolio_total([p1, p2], _quotes(prices), forex)
         assert total is None
         assert base == "USD"
 
@@ -569,7 +584,7 @@ class TestCombinedPortfolioTotal:
         # forex_rates has no entry for the first portfolio's base -> the
         # nested rates dict is empty, so any non-empty portfolio fails.
         p1 = Portfolio(positions=[Position("AAPL", 10, 150.0)])
-        total, base = combined_portfolio_total([p1], {"AAPL": 200.0}, {})
+        total, base = combined_portfolio_total([p1], _quotes({"AAPL": 200.0}), {})
         assert total is None
         assert base == "USD"
 
@@ -580,8 +595,10 @@ class TestCombinedPortfolioTotal:
         )
         prices = {"AAPL": 200.0}
         forex = {"USD": {"USD": 1.0}}
-        combined, _ = combined_portfolio_total([p], prices, forex)
-        assert combined == pytest.approx(portfolio_total(p, prices, {"USD": 1.0}))
+        combined, _ = combined_portfolio_total([p], _quotes(prices), forex)
+        assert combined == pytest.approx(
+            portfolio_total(p, _quotes(prices), {"USD": 1.0})
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -640,6 +657,6 @@ class TestBondPosition:
     def test_portfolio_total_uses_bond_value(self):
         pos = self._pos()
         total = portfolio_total(
-            Portfolio(positions=[pos]), {pos.symbol: 100.0}, {"USD": 1.0}
+            Portfolio(positions=[pos]), _quotes({pos.symbol: 100.0}), {"USD": 1.0}
         )
         assert total == pytest.approx(pos.market_value(100.0))

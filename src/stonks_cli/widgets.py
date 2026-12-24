@@ -178,13 +178,7 @@ class PortfolioTableWidget(Widget):
         self._write_rows(table, self._apply_sort(rows))
         # The TOTAL row stays last regardless of sorting and has no
         # RowMeta, so edit/delete/detail actions ignore it.
-        totals = portfolio_totals(
-            portfolio,
-            self._snap.prices,
-            self._snap.prev_closes,
-            self._snap.sessions,
-            rates,
-        )
+        totals = portfolio_totals(portfolio, self._snap.quotes, rates)
         table.add_row(
             *total_row_cells(totals, portfolio.base_currency), key=TOTAL_ROW_KEY
         )

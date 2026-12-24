@@ -9,8 +9,31 @@ import pytest
 from stonks_cli.bond_fetcher import BondQuote, BondSource
 from stonks_cli.bonds import BondInfo
 from stonks_cli.fetcher import QuoteInfo
-from stonks_cli.market import build_market_snapshot
+from stonks_cli.market import Quote, build_market_snapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
+
+# ---------------------------------------------------------------------------
+# Quote
+# ---------------------------------------------------------------------------
+
+
+class TestQuote:
+    def test_daily_change(self):
+        q = Quote(price=110.0, prev_close=100.0)
+        assert q.change_abs() == pytest.approx(10.0)
+        assert q.change_pct() == pytest.approx(10.0)
+
+    def test_no_change_without_price_or_previous_close(self):
+        assert Quote(prev_close=100.0).change_pct() is None
+        assert Quote(prev_close=100.0).change_abs() is None
+        assert Quote(price=110.0).change_abs() is None
+
+    @pytest.mark.parametrize("session", ["closed", "stale"])
+    def test_no_change_when_market_closed_or_stale(self, session):
+        q = Quote(price=110.0, prev_close=100.0, session=session)
+        assert q.change_abs() is None
+        assert q.change_pct() is None
+
 
 # ---------------------------------------------------------------------------
 # Helpers

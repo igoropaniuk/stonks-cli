@@ -261,7 +261,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         except NoMatches:
             return
         total, base = combined_portfolio_total(
-            self.portfolios, self._snap.prices, self._snap.forex_rates
+            self.portfolios, self._snap.quotes, self._snap.forex_rates
         )
         label = Text(f"Total ({base})  ")
         if total is None:

@@ -11,12 +11,46 @@ from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.exchanges import quote_price_divisor
 from stonks_cli.fetcher import PriceFetcher, QuoteInfo
 from stonks_cli.market_session import Session
-from stonks_cli.models import Portfolio
+from stonks_cli.models import Portfolio, daily_change_abs, daily_change_pct
 
 logger = logging.getLogger(__name__)
 
 # Exchange-column label for a bond that no source could price.
 UNPRICED_BOND_LABEL = "Bond"
+
+
+@dataclass(frozen=True)
+class Quote:
+    """Market data for one symbol, as of one snapshot.
+
+    Attributes:
+        price: Last price in the major currency unit; None when no source
+            priced the symbol.
+        prev_close: Previous close in the same unit as *price*.
+        session: The :class:`Session` the price comes from.
+        exchange: Exchange code from yfinance, or the bond-source label.
+        bond: Source and as-of date of a bond price.
+    """
+
+    price: float | None = None
+    prev_close: float | None = None
+    session: str = Session.REGULAR
+    exchange: str | None = None
+    bond: BondQuote | None = None
+
+    def change_abs(self) -> float | None:
+        """Return today's change in price units, or None."""
+        return daily_change_abs(self.price, self.prev_close, self.session)
+
+    def change_pct(self) -> float | None:
+        """Return today's change in percent, or None."""
+        if self.price is None:
+            return None
+        return daily_change_pct(self.price, self.prev_close, self.session)
+
+
+# Returned for a symbol the snapshot knows nothing about.
+NO_QUOTE = Quote()
 
 
 @dataclass
@@ -31,6 +65,27 @@ class MarketSnapshot:
     prev_closes: dict[str, float] = field(default_factory=dict)
     # Source and as-of date for each bond price, keyed by symbol.
     bond_quotes: dict[str, BondQuote] = field(default_factory=dict)
+
+    @property
+    def quotes(self) -> dict[str, Quote]:
+        """Return one :class:`Quote` per symbol, built from the maps above."""
+        symbols = (
+            self.prices.keys()
+            | self.sessions.keys()
+            | self.prev_closes.keys()
+            | self.exchange_codes.keys()
+            | self.bond_quotes.keys()
+        )
+        return {
+            sym: Quote(
+                price=self.prices.get(sym),
+                prev_close=self.prev_closes.get(sym),
+                session=self.sessions.get(sym, Session.REGULAR),
+                exchange=self.exchange_codes.get(sym),
+                bond=self.bond_quotes.get(sym),
+            )
+            for sym in symbols
+        }
 
 
 def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
