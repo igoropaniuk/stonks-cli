@@ -61,6 +61,12 @@ class RowData:
         float | None
     )  # qty * last (base currency for cash); None when unavailable
     pnl: float | None  # unrealised P&L; None for watchlist/cash
+    # Currency of avg_cost, last, mkt_value and pnl; for cash, the balance's
+    # currency (mkt_value is then in base currency).  None for watchlist.
+    currency: str | None = None
+    # Par amount of one bond for a bond position, whose avg_cost, last and
+    # chg_abs are then in percent of par.  None for anything else.
+    face_value: float | None = None
 
 
 # Exchange-column label for a bond that no source could price.
@@ -110,6 +116,8 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
                 chg_abs=quote.change_abs(),
                 mkt_value=pos.market_value(last) if last is not None else None,
                 pnl=pos.unrealized_pnl(last) if last is not None else None,
+                currency=pos.currency,
+                face_value=pos.bond.face_value if pos.bond is not None else None,
             )
         )
 
@@ -146,6 +154,7 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
                 chg_abs=None,
                 mkt_value=cash_pos.amount * rate if rate is not None else None,
                 pnl=None,
+                currency=cash_pos.currency,
             )
         )
 
