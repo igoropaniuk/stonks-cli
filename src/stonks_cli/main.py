@@ -404,7 +404,7 @@ def show(ctx: click.Context, as_json: bool, wide: bool) -> None:
 
     for i, portfolio in enumerate(portfolios):
         if len(portfolios) > 1:
-            label = portfolio.name or f"Portfolio {i + 1}"
+            label = portfolio.label(i)
             click.echo(f"\n{label} ({portfolio.base_currency})")
             click.echo("=" * len(f"{label} ({portfolio.base_currency})"))
         table = format_show_table(portfolio, snap, wide=wide)
@@ -539,7 +539,7 @@ def watchlist_list(ctx: click.Context) -> None:
 
     for i, portfolio in enumerate(portfolios):
         if len(portfolios) > 1:
-            label = portfolio.name or f"Portfolio {i + 1}"
+            label = portfolio.label(i)
             if i:
                 click.echo()
             click.echo(label)

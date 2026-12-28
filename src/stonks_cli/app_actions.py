@@ -2,6 +2,7 @@
 
 import logging
 
+from stonks_cli import asset_types
 from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import BondFields, CashResult, EquityResult, WatchResult
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
@@ -48,7 +49,7 @@ def add_equity(result: EquityResult, portfolio: Portfolio) -> str | None:
             pos.bond = bond
         if pos.bond is not None:
             # Topping up an existing bond keeps it a bond.
-            pos.asset_type = "bond"
+            pos.asset_type = asset_types.BOND
     return None
 
 

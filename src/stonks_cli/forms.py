@@ -9,7 +9,13 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, Select
 from textual.widgets._select import NoSelection
 
-from stonks_cli.bonds import DEFAULT_FACE_VALUE, DEFAULT_FREQUENCY, BondInfo
+from stonks_cli import asset_types
+from stonks_cli.bonds import (
+    DEFAULT_FACE_VALUE,
+    DEFAULT_FREQUENCY,
+    BondInfo,
+    normalize_cusip,
+)
 from stonks_cli.dto import (
     BacktestConfig,
     BondFields,
@@ -81,16 +87,6 @@ def _validate_non_negative_float(raw: str, label_str: str, err: Label) -> float 
 # Asset type options (shared across equity and watchlist forms)
 # ---------------------------------------------------------------------------
 
-_ASSET_TYPE_OPTIONS: list[tuple[str, str | None]] = [
-    ("Equity (default)", None),
-    ("Crypto", "crypto"),
-    ("ETF", "etf"),
-    ("Bond", "bond"),
-    ("Commodity", "commodity"),
-    ("Forex", "forex"),
-]
-
-_BOND_ASSET_TYPE = "bond"
 
 _FREQUENCY_OPTIONS: list[tuple[str, int]] = [
     ("Semi-annual", 2),
@@ -206,7 +202,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
         self._qty = qty
         self._avg_cost = avg_cost
         self._currency = currency
-        self._asset_type = _BOND_ASSET_TYPE if bond is not None else asset_type
+        self._asset_type = asset_types.BOND if bond is not None else asset_type
         self._external_id = external_id
         self._bond = bond
 
@@ -224,7 +220,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
             yield Input(value=self._currency, placeholder="USD", id="currency")
             yield Label("Asset Type", classes="field-label")
             yield Select(
-                [(label, val) for label, val in _ASSET_TYPE_OPTIONS],
+                list(asset_types.CHOICES),
                 value=self._asset_type,
                 allow_blank=False,
                 id="asset_type",
@@ -307,7 +303,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
 
     def _sync_bond_fields(self, asset_type: object) -> None:
         """Show bond fields for bonds, external ID for everything else."""
-        is_bond = asset_type == _BOND_ASSET_TYPE
+        is_bond = asset_type == asset_types.BOND
         self.query_one("#bond-fields").display = is_bond
         self.query_one("#external-fields").display = not is_bond
         self.query_one("#qty-label", Label).update(
@@ -343,8 +339,9 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
             if isinstance(frequency_val, NoSelection)
             else int(frequency_val)
         )
-        cusip = self.query_one("#cusip", Input).value.strip().upper() or None
-        if cusip is not None and (len(cusip) != 9 or not cusip.isalnum()):
+        try:
+            cusip = normalize_cusip(self.query_one("#cusip", Input).value)
+        except ValueError:
             err.update("CUSIP must be 9 letters or digits")
             return None
         price_raw = self.query_one("#bond_price", Input).value.strip()
@@ -371,7 +368,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
         asset_type: str | None = (
             None if isinstance(asset_type_val, NoSelection) else asset_type_val
         )
-        is_bond = asset_type == _BOND_ASSET_TYPE
+        is_bond = asset_type == asset_types.BOND
         external_id = (
             None
             if is_bond
@@ -472,7 +469,7 @@ class WatchFormScreen(BaseFormScreen[WatchResult]):
             yield Input(value=self._symbol, placeholder="e.g. TSLA", id="symbol")
             yield Label("Asset Type", classes="field-label")
             yield Select(
-                [(label, val) for label, val in _ASSET_TYPE_OPTIONS],
+                list(asset_types.CHOICES),
                 value=self._asset_type,
                 allow_blank=False,
                 id="asset_type",

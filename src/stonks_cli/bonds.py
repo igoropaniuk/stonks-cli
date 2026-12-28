@@ -31,6 +31,20 @@ _YTM_TOLERANCE = 1e-9
 _YTM_MAX_ITERATIONS = 200
 
 
+def normalize_cusip(value: str) -> str | None:
+    """Return *value* as a CUSIP (9 letters or digits, uppercase), None if blank.
+
+    Raises:
+        ValueError: If *value* is not blank and not a valid CUSIP.
+    """
+    cusip = value.strip().upper()
+    if not cusip:
+        return None
+    if len(cusip) != 9 or not cusip.isalnum():
+        raise ValueError(f"Invalid CUSIP '{value}': expected 9 letters or digits")
+    return cusip
+
+
 @dataclass
 class BondInfo:
     """Static terms of a fixed-coupon bond plus an optional manual quote.
@@ -72,12 +86,7 @@ class BondInfo:
         if self.price is not None and self.price <= 0:
             raise ValueError("Bond price must be positive")
         if self.cusip is not None:
-            cusip = self.cusip.strip().upper()
-            if len(cusip) != 9 or not cusip.isalnum():
-                raise ValueError(
-                    f"Invalid CUSIP '{self.cusip}': expected 9 letters or digits"
-                )
-            self.cusip = cusip
+            self.cusip = normalize_cusip(self.cusip)
 
     @property
     def coupon_amount(self) -> float:
