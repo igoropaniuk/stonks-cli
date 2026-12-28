@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `stonks doctor` checks crypto the way the dashboard prices it,
+  CoinGecko and then Yahoo, instead of failing a coin only Yahoo prices.
+- A `BASE-USD` symbol without an asset type in the portfolio file is
+  priced as crypto everywhere, as `stonks add` already tags it.
 - `stonks add --currency " "` no longer writes an empty currency that
   stops the portfolio file from loading, and `--asset-type Crypto` is
   stored lowercased, so the coin is priced through CoinGecko.

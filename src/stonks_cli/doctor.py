@@ -9,7 +9,8 @@ import click
 import httpx
 
 from stonks_cli import __version__
-from stonks_cli.models import Portfolio, Position, WatchlistItem, collect_all_items
+from stonks_cli.holdings import AssetClass, asset_class, classify
+from stonks_cli.models import Portfolio, Position, WatchlistItem
 from stonks_cli.storage import PortfolioStore
 
 try:
@@ -103,24 +104,12 @@ def check_portfolio(path: Path) -> Portfolio | None:
 def check_symbols(items: list[Position | WatchlistItem]) -> bool:
     """Probe each symbol and report any that cannot be fetched."""
     from stonks_cli.bond_fetcher import BondPriceFetcher
-    from stonks_cli.bonds import BondInfo
-    from stonks_cli.crypto_fetcher import CryptoFetcher
+    from stonks_cli.fetcher import PriceFetcher
+    from stonks_cli.market import crypto_sources
+    from stonks_cli.quote_sources import fetch_quotes
 
-    # Collect equity, crypto and bond symbols separately
-    equity_symbols: list[str] = []
-    crypto_symbols: list[str] = []
-    crypto_external_ids: dict[str, str] = {}
-    bonds: dict[str, BondInfo] = {}
-
-    for item in items:
-        if isinstance(item, Position) and item.bond is not None:
-            bonds[item.symbol] = item.bond
-        elif item.asset_type == "crypto":
-            crypto_symbols.append(item.symbol)
-            if item.external_id:
-                crypto_external_ids[item.symbol] = item.external_id
-        else:
-            equity_symbols.append(item.symbol)
+    held = classify(items)
+    equity_symbols, crypto_symbols, bonds = held.equities, held.crypto, held.bonds
 
     if not equity_symbols and not crypto_symbols and not bonds:
         return True
@@ -157,15 +146,13 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
         else:
             _warn(sym, "price returned as 0 or None -- symbol may be delisted")
 
-    # --- Crypto symbols via CryptoFetcher (handles batch + per-item fallback) ---
+    # --- Crypto: CoinGecko, then Yahoo, as the dashboard prices it ---
     if crypto_symbols:
-        fetcher = CryptoFetcher()
-        prices, _ = fetcher.fetch_prices_and_changes(
-            crypto_symbols, external_ids=crypto_external_ids or None
-        )
+        coins = fetch_quotes(crypto_symbols, crypto_sources(PriceFetcher(), held))
         for sym in crypto_symbols:
-            if sym in prices:
-                _ok(sym, f"last price: {prices[sym]:.2f} USD")
+            price = coins[sym].price if sym in coins else None
+            if price is not None:
+                _ok(sym, f"last price: {price:.2f} USD")
             else:
                 _warn(
                     sym,
@@ -364,13 +351,17 @@ def run_doctor(portfolio_paths: list[Path]) -> int:
         failures += 1
 
     # Validate individual symbols, skipping items whose API is unreachable
-    all_items = collect_all_items(loaded_portfolios)
+    all_items = [item for p in loaded_portfolios for item in p.all_items()]
     if all_items:
+        # Crypto falls back to Yahoo, so it needs only one of the two.
         items_to_check = [
             item
             for item in all_items
-            if (item.asset_type == "crypto" and coingecko_ok)
-            or (item.asset_type != "crypto" and yfinance_ok)
+            if (
+                coingecko_ok or yfinance_ok
+                if asset_class(item) is AssetClass.CRYPTO
+                else yfinance_ok
+            )
         ]
         if items_to_check and not check_symbols(items_to_check):
             failures += 1
