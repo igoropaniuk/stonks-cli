@@ -78,6 +78,51 @@ def _yf_last_prices(
     return _last_close_per_symbol(close, normalized)
 
 
+def _usable_price(value: object) -> float | None:
+    try:
+        price = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return price if math.isfinite(price) and price > 0 else None
+
+
+def yf_last_close(symbol: str) -> float | None:
+    """Return the latest price of *symbol* from a one-symbol request.
+
+    Stands in for ``Ticker.fast_info.last_price``, deprecated in yfinance
+    1.9: its warning fired on every call and made up most of the log.
+    While the market is open, Yahoo's daily bar for today carries the
+    current price, so this is the latest price, not only yesterday's close.
+
+    Like ``last_price``, a latest bar without a close (or no bars at all)
+    falls back to the quote's ``regularMarketPrice`` from the same
+    request's metadata; only then is an older close used.  Returns None
+    when Yahoo has no usable price.
+    """
+    ticker = yf.Ticker(symbol.upper(), session=yf_session())
+    # keepna: a dropped trailing row would hide that the latest close is
+    # missing and return an older one ahead of the quote.
+    hist = ticker.history(period="5d", auto_adjust=False, keepna=True)
+    closes = (
+        hist["Close"]
+        if hist is not None and "Close" in hist
+        else pd.Series(dtype=float)
+    )
+    if not closes.empty:
+        latest = _usable_price(closes.iloc[-1])
+        if latest is not None:
+            return latest
+    # get_history_metadata() reuses the metadata of the request above.
+    quote = _usable_price(ticker.get_history_metadata().get("regularMarketPrice"))
+    if quote is not None:
+        return quote
+    for value in reversed(closes.dropna().tolist()):
+        older = _usable_price(value)
+        if older is not None:
+            return older
+    return None
+
+
 def yf_download_close(
     symbols: list[str],
     *,
@@ -202,17 +247,14 @@ class PriceFetcher:
     def fetch_price_single(self, symbol: str) -> float | None:
         """Return the most recent price for *symbol* using an individual lookup.
 
-        Uses ``yf.Ticker.fast_info`` so it is not affected by the DataFrame
-        alignment issues that can occur when batch-downloading tickers from
-        multiple exchanges.  Returns ``None`` when no price is available.
+        A one-symbol request is not affected by the DataFrame alignment
+        issues that can occur when batch-downloading tickers from multiple
+        exchanges.  Returns ``None`` when no price is available.
         """
         try:
-            price = yf.Ticker(symbol.upper(), session=yf_session()).fast_info.last_price
-            if price is None or (isinstance(price, float) and math.isnan(price)):
-                return None
-            return float(price)
+            return yf_last_close(symbol)
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            logger.debug("Cannot read fast_info price for %s: %s", symbol, exc)
+            logger.debug("Cannot read a price for %s: %s", symbol, exc)
             return None
 
     def _extract_latest_with_session(
@@ -317,7 +359,7 @@ class PriceFetcher:
         Applies a 3-tier yfinance fallback strategy:
         1. Extended-hours batch (``prepost=True``, 1-minute bars)
         2. Regular daily batch for symbols still missing after tier 1
-        3. Individual ``fast_info`` lookup for any remaining symbols
+        3. One-symbol daily history for any remaining symbols
 
         Args:
             symbols: List of ticker symbols (e.g. ['AAPL', 'NVDA']).
@@ -340,7 +382,7 @@ class PriceFetcher:
         if missing:
             result.update(self.fetch_daily_prices_with_session(missing))
 
-        # Tier 3: individual fast_info for any still-missing symbols.
+        # Tier 3: one request per symbol for any still missing.
         still_missing = [s for s in symbols if s.upper() not in result]
         for sym in still_missing:
             single = self.fetch_price_single(sym)
@@ -352,8 +394,9 @@ class PriceFetcher:
     def fetch_quote_info(self, symbols: list[str]) -> dict[str, QuoteInfo]:
         """Return the yfinance exchange code and quote currency per equity symbol.
 
-        Both come from the same ``fast_info`` lookup, so this costs no more
-        than fetching the exchange code alone.  The quote currency is what
+        Both come from the same price-history metadata (one five-day daily
+        request), so this costs no more than fetching the exchange code
+        alone.  The quote currency is what
         Yahoo prices the ticker in (``"USD"``, ``"EUR"``, or a minor unit
         such as ``"GBp"`` for LSE pence quotes).
 
@@ -378,14 +421,16 @@ class PriceFetcher:
 
         def _get(sym: str) -> tuple[str, QuoteInfo | None]:
             try:
-                fast_info = yf.Ticker(sym, session=yf_session()).fast_info
-                exchange = fast_info.exchange
-                currency = fast_info.currency
+                # Not fast_info: yfinance 1.9 deprecates it and warns on
+                # every access.
+                meta = yf.Ticker(sym, session=yf_session()).get_history_metadata()
+                exchange = meta.get("exchangeName")
+                currency = meta.get("currency")
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Cannot fetch quote info for %s: %s", sym, exc)
                 return sym, None
-            # fast_info returns None for unknown fields; guard against
-            # non-string values from odd tickers as well.
+            # Unknown tickers have no metadata; guard against non-string
+            # values from odd tickers as well.
             return sym, QuoteInfo(
                 exchange=exchange if isinstance(exchange, str) else None,
                 currency=currency if isinstance(currency, str) else None,
