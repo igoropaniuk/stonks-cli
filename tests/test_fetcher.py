@@ -69,23 +69,23 @@ def fetcher() -> PriceFetcher:
 
 class TestFetchPrices:
     def test_empty_symbols_skips_download(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.download") as mock_dl:
+        with patch("stonks_cli.yahoo.yf.download") as mock_dl:
             result = fetcher.fetch_prices([])
         assert result == {}
         mock_dl.assert_not_called()
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_single_symbol(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"AAPL": 150.0})
         assert fetcher.fetch_prices(["AAPL"]) == {"AAPL": 150.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_multiple_symbols(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"AAPL": 150.0, "NVDA": 900.0})
         prices = fetcher.fetch_prices(["AAPL", "NVDA"])
         assert prices == {"AAPL": 150.0, "NVDA": 900.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_normalises_symbols_to_uppercase(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"AAPL": 150.0})
         prices = fetcher.fetch_prices(["aapl"])
@@ -100,12 +100,12 @@ class TestFetchPrices:
             session=yf_session(),
         )
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_empty_dict_on_empty_download(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = pd.DataFrame()
         assert fetcher.fetch_prices(["AAPL"]) == {}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skips_symbol_with_all_nan_prices(self, mock_dl, fetcher: PriceFetcher):
         idx = pd.to_datetime(["2026-03-10"])
         cols = pd.MultiIndex.from_product([["Close"], ["AAPL", "NVDA"]])
@@ -116,7 +116,7 @@ class TestFetchPrices:
         assert "AAPL" not in prices
         assert prices["NVDA"] == pytest.approx(900.0)
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skips_unknown_symbol(self, mock_dl, fetcher: PriceFetcher):
         # yfinance simply won't include unknown tickers in the result columns
         mock_dl.return_value = _close_df({"AAPL": 150.0})
@@ -137,34 +137,34 @@ class TestFetchExtendedPrices:
             yield
 
     def test_empty_symbols_returns_empty(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.download") as mock_dl:
+        with patch("stonks_cli.yahoo.yf.download") as mock_dl:
             result = fetcher.fetch_extended_prices([])
         assert result == {}
         mock_dl.assert_not_called()
 
     @patch(_CURRENT_SESSION, return_value="post")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_post_market_price(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"AAPL": 170.0})
         result = fetcher.fetch_extended_prices(["AAPL"])
         assert result == {"AAPL": (170.0, "post")}
 
     @patch(_CURRENT_SESSION, return_value="pre")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_pre_market_price(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"AAPL": 155.0})
         result = fetcher.fetch_extended_prices(["AAPL"])
         assert result == {"AAPL": (155.0, "pre")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_regular_price(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"AAPL": 160.0})
         result = fetcher.fetch_extended_prices(["AAPL"])
         assert result == {"AAPL": (160.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="closed")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_closed_when_exchange_closed(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -173,63 +173,63 @@ class TestFetchExtendedPrices:
         assert result == {"AAPL": (160.0, "closed")}
 
     @patch(_CURRENT_SESSION, return_value="pre")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_eu_pre_market(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"ASML.AS": 800.0})
         result = fetcher.fetch_extended_prices(["ASML.AS"])
         assert result == {"ASML.AS": (800.0, "pre")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_eu_regular(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"ASML.AS": 800.0})
         result = fetcher.fetch_extended_prices(["ASML.AS"])
         assert result == {"ASML.AS": (800.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="post")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_eu_post_market(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"ASML.AS": 800.0})
         result = fetcher.fetch_extended_prices(["ASML.AS"])
         assert result == {"ASML.AS": (800.0, "post")}
 
     @patch(_CURRENT_SESSION, return_value="closed")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_eu_closed(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"ASML.AS": 800.0})
         result = fetcher.fetch_extended_prices(["ASML.AS"])
         assert result == {"ASML.AS": (800.0, "closed")}
 
     @patch(_CURRENT_SESSION, return_value="pre")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_asia_pre_market(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"7203.T": 2000.0})
         result = fetcher.fetch_extended_prices(["7203.T"])
         assert result == {"7203.T": (2000.0, "pre")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_asia_regular(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"7203.T": 2000.0})
         result = fetcher.fetch_extended_prices(["7203.T"])
         assert result == {"7203.T": (2000.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="post")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_asia_post_market(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"7203.T": 2000.0})
         result = fetcher.fetch_extended_prices(["7203.T"])
         assert result == {"7203.T": (2000.0, "post")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_crypto_always_regular(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"BTC-USD": 50000.0})
         result = fetcher.fetch_extended_prices(["BTC-USD"])
         assert result == {"BTC-USD": (50000.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_unknown_suffix_falls_back_to_regular(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -238,20 +238,20 @@ class TestFetchExtendedPrices:
         assert result == {"FOO.XX": (100.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_normalises_symbols_to_uppercase(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _extended_close_df({"AAPL": 160.0})
         result = fetcher.fetch_extended_prices(["aapl"])
         assert "AAPL" in result
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_empty_download_returns_empty(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = pd.DataFrame()
         result = fetcher.fetch_extended_prices(["AAPL"])
         assert result == {}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_symbol_missing_from_download_skipped(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -262,7 +262,7 @@ class TestFetchExtendedPrices:
 
     @patch(_CURRENT_SESSION, return_value="pre")
     @patch("stonks_cli.fetcher.pd.Timestamp.now")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_stale_bar_while_exchange_open_returns_stale(
         self, mock_dl, mock_now, _cs, fetcher: PriceFetcher
     ):
@@ -276,7 +276,7 @@ class TestFetchExtendedPrices:
 
     @patch(_CURRENT_SESSION, return_value="closed")
     @patch("stonks_cli.fetcher.pd.Timestamp.now")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_stale_bar_while_exchange_closed_returns_closed(
         self, mock_dl, mock_now, _cs, fetcher: PriceFetcher
     ):
@@ -296,20 +296,20 @@ class TestFetchDailyPricesWithSession:
             yield
 
     def test_empty_returns_empty(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.download") as mock_dl:
+        with patch("stonks_cli.yahoo.yf.download") as mock_dl:
             result = fetcher.fetch_daily_prices_with_session([])
         assert result == {}
         mock_dl.assert_not_called()
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_today_bar_uses_current_session(self, mock_dl, _cs, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"AAPL": 150.0}, date="2026-03-21")
         result = fetcher.fetch_daily_prices_with_session(["AAPL"])
         assert result == {"AAPL": (150.0, "regular")}
 
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_stale_bar_while_open_returns_stale(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -320,7 +320,7 @@ class TestFetchDailyPricesWithSession:
         assert result == {"VUAA.L": (137.5, "stale")}
 
     @patch(_CURRENT_SESSION, return_value="closed")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_stale_bar_while_closed_returns_closed(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -328,7 +328,7 @@ class TestFetchDailyPricesWithSession:
         result = fetcher.fetch_daily_prices_with_session(["AAPL"])
         assert result == {"AAPL": (150.0, "closed")}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_empty_download_returns_empty(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = pd.DataFrame()
         result = fetcher.fetch_daily_prices_with_session(["AAPL"])
@@ -341,19 +341,19 @@ class TestFetchForexRates:
         assert rates == {"USD": 1.0}
 
     def test_only_base_currency_skips_download(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.download") as mock_dl:
+        with patch("stonks_cli.yahoo.yf.download") as mock_dl:
             rates = fetcher.fetch_forex_rates(["USD"], base="USD")
         assert rates == {"USD": 1.0}
         mock_dl.assert_not_called()
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_single_non_base_currency(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"EURUSD=X": 1.085})
         rates = fetcher.fetch_forex_rates(["EUR"], base="USD")
         assert rates["USD"] == 1.0
         assert rates["EUR"] == pytest.approx(1.085)
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_multiple_currencies(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"EURUSD=X": 1.085, "GBPUSD=X": 1.27})
         rates = fetcher.fetch_forex_rates(["EUR", "GBP"], base="USD")
@@ -361,7 +361,7 @@ class TestFetchForexRates:
         assert rates["GBP"] == pytest.approx(1.27)
         assert rates["USD"] == 1.0
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_uses_correct_yfinance_symbols(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = _close_df({"EURUSD=X": 1.085})
         fetcher.fetch_forex_rates(["EUR"], base="USD")
@@ -376,13 +376,13 @@ class TestFetchForexRates:
             session=yf_session(),
         )
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_base_only_on_empty_download(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = pd.DataFrame()
         rates = fetcher.fetch_forex_rates(["EUR"], base="USD")
         assert rates == {"USD": 1.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_omits_currency_with_no_data(self, mock_dl, fetcher: PriceFetcher):
         # Only EUR returned, GBP missing from columns -- and the inverse
         # ``USDGBP=X`` lookup also returns nothing, so GBP is dropped.
@@ -391,7 +391,7 @@ class TestFetchForexRates:
         assert "EUR" in rates
         assert "GBP" not in rates
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_falls_back_to_inverse_pair_when_direct_missing(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -407,7 +407,7 @@ class TestFetchForexRates:
         # 1 / 51.68 -- 1 UAH in EUR
         assert rates["UAH"] == pytest.approx(1.0 / 51.68)
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_cross_rate_via_usd_when_base_pairs_missing(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -417,7 +417,7 @@ class TestFetchForexRates:
         rates = fetcher.fetch_forex_rates(["UAH"], base="EUR")
         assert rates["UAH"] == pytest.approx(0.0222 * 0.89)
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_cross_rate_uses_reciprocal_of_base_usd_pair(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -425,7 +425,7 @@ class TestFetchForexRates:
         rates = fetcher.fetch_forex_rates(["UAH"], base="EUR")
         assert rates["UAH"] == pytest.approx(0.0222 / 1.12)
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_cross_symbols_only_requested_for_non_usd_base(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -434,7 +434,7 @@ class TestFetchForexRates:
         tickers = mock_dl.call_args.kwargs["tickers"]
         assert tickers == ["EURUSD=X", "USDEUR=X"]
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_unresolved_currency_is_logged(
         self, mock_dl, fetcher: PriceFetcher, caplog
     ):
@@ -444,7 +444,7 @@ class TestFetchForexRates:
         assert "UAH" not in rates
         assert "No forex rate for UAH -> EUR" in caplog.text
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_inverse_zero_rate_treated_as_missing(self, mock_dl, fetcher: PriceFetcher):
         # If Yahoo were to return a bogus zero rate for the inverse pair
         # we'd divide by zero -- guard against that and drop the
@@ -453,7 +453,7 @@ class TestFetchForexRates:
         rates = fetcher.fetch_forex_rates(["USD", "UAH"], base="EUR")
         assert "UAH" not in rates
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_direct_and_inverse_share_one_yfinance_call(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -484,7 +484,7 @@ def _make_ticker(exchange_code: str | None, currency: str | None = "USD"):
 
 class TestFetchQuoteInfo:
     def test_returns_exchange_and_currency(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 *{"AAPL": ("NMS", "USD"), "BP.L": ("LSE", "GBp")}[sym]
             )
@@ -495,17 +495,17 @@ class TestFetchQuoteInfo:
         }
 
     def test_currency_kept_when_exchange_missing(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(None, "GBp")
             result = fetcher.fetch_quote_info(["BP.L"])
         assert result == {"BP.L": QuoteInfo(None, "GBp")}
         # ...and the exchange-only wrapper omits it.
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(None, "GBp")
             assert fetcher.fetch_exchange_names(["BP.L"]) == {}
 
     def test_non_string_fields_become_none(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(MagicMock(), MagicMock())
             assert fetcher.fetch_quote_info(["AAPL"]) == {}
 
@@ -527,7 +527,7 @@ class TestFetchQuoteInfo:
             barrier.wait()
             return _make_ticker("NMS")
 
-        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=_ticker):
+        with patch("stonks_cli.yahoo.yf.Ticker", side_effect=_ticker):
             for _ in range(5):
                 fetcher.fetch_quote_info(["AAPL", "MSFT"])
         assert len(threads) == 10
@@ -536,19 +536,19 @@ class TestFetchQuoteInfo:
 
 class TestFetchExchangeNames:
     def test_empty_symbols_returns_empty(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             result = fetcher.fetch_exchange_names([])
         assert result == {}
         mock_ticker.assert_not_called()
 
     def test_crypto_symbols_skipped(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             result = fetcher.fetch_exchange_names(["BTC-USD", "ETH-EUR"])
         assert result == {}
         mock_ticker.assert_not_called()
 
     def test_us_symbols_resolved(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"AAPL": "NMS", "JPM": "NYQ"}[sym]
             )
@@ -556,7 +556,7 @@ class TestFetchExchangeNames:
         assert result == {"AAPL": "NMS", "JPM": "NYQ"}
 
     def test_eu_symbol_resolved(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"ASML.AS": "AMS"}[sym]
             )
@@ -564,7 +564,7 @@ class TestFetchExchangeNames:
         assert result == {"ASML.AS": "AMS"}
 
     def test_asia_symbol_resolved(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"7203.T": "TKY"}[sym]
             )
@@ -573,7 +573,7 @@ class TestFetchExchangeNames:
 
     def test_mixed_symbols(self, fetcher: PriceFetcher):
         codes = {"AAPL": "NMS", "ASML.AS": "AMS", "7203.T": "TKY"}
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(codes[sym])
             result = fetcher.fetch_exchange_names(
                 ["AAPL", "ASML.AS", "7203.T", "BTC-USD"]
@@ -588,13 +588,13 @@ class TestFetchExchangeNames:
                 raise RuntimeError("network error")
             return _make_ticker("NMS")
 
-        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=_side):
+        with patch("stonks_cli.yahoo.yf.Ticker", side_effect=_side):
             result = fetcher.fetch_exchange_names(["AAPL", "BAD"])
         assert "AAPL" in result
         assert "BAD" not in result
 
     def test_none_code_omitted(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(None)
             result = fetcher.fetch_exchange_names(["AAPL"])
         assert result == {}
@@ -604,7 +604,7 @@ class TestShareClassesAreNotCrypto:
     """A dash alone must not make a ticker crypto (BRK-B, BF-B)."""
 
     def test_exchange_names_fetched_for_share_classes(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"BRK-B": "NYQ", "BF-B": "NYQ"}[sym]
             )
@@ -772,7 +772,7 @@ class TestExchangeCalendarName:
 
 class TestFetchExtendedPricesSkipsEmptySeries:
     @patch(_CURRENT_SESSION, return_value="regular")
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skips_symbol_with_all_nan_series(
         self, mock_dl, _cs, fetcher: PriceFetcher
     ):
@@ -787,7 +787,7 @@ class TestFetchExtendedPricesSkipsEmptySeries:
 
 
 class TestFetchForexRatesEmptySeries:
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skips_currency_with_all_nan_series(self, mock_dl, fetcher: PriceFetcher):
         idx = pd.to_datetime(["2026-03-10"])
         cols = pd.MultiIndex.from_product([["Close"], ["EURUSD=X", "GBPUSD=X"]])
@@ -888,12 +888,12 @@ def _multi_day_close_df(
 
 class TestFetchPreviousCloses:
     def test_empty_symbols_skips_download(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.download") as mock_dl:
+        with patch("stonks_cli.yahoo.yf.download") as mock_dl:
             result = fetcher.fetch_previous_closes([])
         assert result == {}
         mock_dl.assert_not_called()
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_last_close_before_today(self, mock_dl, fetcher: PriceFetcher):
         # All dates are before today -> last row is the previous close
         mock_dl.return_value = _multi_day_close_df(
@@ -903,7 +903,7 @@ class TestFetchPreviousCloses:
         result = fetcher.fetch_previous_closes(["AAPL"])
         assert result == {"AAPL": 155.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_excludes_today_row(self, mock_dl, fetcher: PriceFetcher):
         # Last row is today -> should be excluded, return the one before it.
         # Build dates dynamically so the test is not tied to a fixed calendar
@@ -919,7 +919,7 @@ class TestFetchPreviousCloses:
         result = fetcher.fetch_previous_closes(["AAPL"])
         assert result == {"AAPL": 150.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skips_symbol_with_no_data_before_today(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -928,16 +928,16 @@ class TestFetchPreviousCloses:
         mock_dl.return_value = _multi_day_close_df({"AAPL": [150.0]}, dates=[today])
         assert fetcher.fetch_previous_closes(["AAPL"]) == {}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_returns_empty_on_empty_download(self, mock_dl, fetcher: PriceFetcher):
         mock_dl.return_value = pd.DataFrame()
         assert fetcher.fetch_previous_closes(["AAPL"]) == {}
 
-    @patch("stonks_cli.fetcher.yf.download", side_effect=RuntimeError("race"))
+    @patch("stonks_cli.yahoo.yf.download", side_effect=RuntimeError("race"))
     def test_returns_empty_on_runtime_error(self, _mock, fetcher: PriceFetcher):
         assert fetcher.fetch_previous_closes(["AAPL"]) == {}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_single_symbol_returns_series_not_dataframe(
         self, mock_dl, fetcher: PriceFetcher
     ):
@@ -950,7 +950,7 @@ class TestFetchPreviousCloses:
         result = fetcher.fetch_previous_closes(["AAPL"])
         assert result == {"AAPL": 155.0}
 
-    @patch("stonks_cli.fetcher.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_multi_symbol_missing_ticker_skipped(self, mock_dl, fetcher: PriceFetcher):
         # Multi-ticker requests return a MultiIndex DataFrame; tickers with no
         # data simply won't appear in close.columns and are skipped in the loop.
@@ -964,18 +964,18 @@ class TestFetchPreviousCloses:
 
 
 class TestFetchPricesRuntimeError:
-    @patch("stonks_cli.fetcher.yf.download", side_effect=RuntimeError("race"))
+    @patch("stonks_cli.yahoo.yf.download", side_effect=RuntimeError("race"))
     def test_returns_empty_dict_on_runtime_error(self, _mock, fetcher: PriceFetcher):
         assert fetcher.fetch_prices(["AAPL"]) == {}
 
 
 class TestFetchExtendedPricesRuntimeError:
-    @patch("stonks_cli.fetcher.yf.download", side_effect=RuntimeError("race"))
+    @patch("stonks_cli.yahoo.yf.download", side_effect=RuntimeError("race"))
     def test_returns_empty_dict_on_runtime_error(self, _mock, fetcher: PriceFetcher):
         assert fetcher.fetch_extended_prices(["AAPL"]) == {}
 
     @patch(
-        "stonks_cli.fetcher.yf.download",
+        "stonks_cli.yahoo.yf.download",
         side_effect=ValueError("cannot reindex on an axis with duplicate labels"),
     )
     def test_returns_empty_dict_on_pandas_concat_error(
@@ -988,7 +988,7 @@ class TestFetchExtendedPricesRuntimeError:
 
 
 class TestFetchForexRatesRuntimeError:
-    @patch("stonks_cli.fetcher.yf.download", side_effect=RuntimeError("race"))
+    @patch("stonks_cli.yahoo.yf.download", side_effect=RuntimeError("race"))
     def test_returns_base_rate_on_runtime_error(self, _mock, fetcher: PriceFetcher):
         rates = fetcher.fetch_forex_rates(["EUR"], base="USD")
         assert rates == {"USD": 1.0}
@@ -1090,7 +1090,7 @@ class TestFetchPriceSingle:
         return ticker
 
     def test_returns_last_close_on_success(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             ticker = self._quote(mock_ticker, _history(170.0, 175.5))
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(175.5)
             mock_ticker.assert_called_once_with("AAPL", session=yf_session())
@@ -1100,7 +1100,7 @@ class TestFetchPriceSingle:
     def test_missing_latest_close_uses_quote(self, fetcher: PriceFetcher):
         # Regression: fast_info.last_price fell back to regularMarketPrice
         # here; returning the older close would show a stale price.
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(
                 mock_ticker,
                 _history(170.0, float("nan")),
@@ -1109,53 +1109,53 @@ class TestFetchPriceSingle:
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
 
     def test_no_closes_uses_quote(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(
                 mock_ticker, _history(float("nan")), {"regularMarketPrice": 181.0}
             )
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
 
     def test_empty_history_uses_quote(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(mock_ticker, pd.DataFrame(), {"regularMarketPrice": 181.0})
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
 
     def test_missing_latest_close_without_quote_uses_older_close(
         self, fetcher: PriceFetcher
     ):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(mock_ticker, _history(170.0, float("nan")))
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(170.0)
 
     def test_returns_none_without_closes_or_quote(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(
                 mock_ticker, _history(float("nan")), {"regularMarketPrice": None}
             )
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_for_empty_history(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(mock_ticker, pd.DataFrame())
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_for_non_positive_close(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(mock_ticker, _history(0.0), {"regularMarketPrice": 0.0})
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_on_key_error(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=KeyError("no data")):
+        with patch("stonks_cli.yahoo.yf.Ticker", side_effect=KeyError("no data")):
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_on_type_error(self, fetcher: PriceFetcher):
         # yfinance raises TypeError("'NoneType' object is not subscriptable") when
         # the HTTP response is None (e.g. network failure for illiquid tickers)
-        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=TypeError("NoneType")):
+        with patch("stonks_cli.yahoo.yf.Ticker", side_effect=TypeError("NoneType")):
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_uppercases_symbol(self, fetcher: PriceFetcher):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             self._quote(mock_ticker, _history(100.0))
             fetcher.fetch_price_single("aapl")
             mock_ticker.assert_called_once_with("AAPL", session=yf_session())
@@ -1163,7 +1163,7 @@ class TestFetchPriceSingle:
     def test_does_not_touch_deprecated_fast_info(self, fetcher: PriceFetcher):
         # Regression: fast_info is deprecated in yfinance 1.9 and its warning
         # filled the log on every refresh.
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             ticker = mock_ticker.return_value
             type(ticker).fast_info = PropertyMock(
                 side_effect=AssertionError("fast_info")

@@ -5,14 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 import pandas as pd  # type: ignore[import-untyped]
-import yfinance as yf
 
 from stonks_cli.crypto_fetcher import CryptoFetcher as CryptoFetcher  # noqa: F401
 from stonks_cli.exchanges import ExchangeSession, is_crypto_symbol
 from stonks_cli.market_session import Session
 from stonks_cli.quote import valid_price
 from stonks_cli.stock_detail import StockDetail  # re-export for backward compat
-from stonks_cli.yf_session import yf_session
+from stonks_cli.yahoo import download_close, last_price, quote_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +33,8 @@ def _last_close_per_symbol(
     """Return the last non-NaN close value for each symbol in *close*.
 
     Args:
-        close: DataFrame returned by :func:`yf_download_close` (columns are
-            ticker symbols, index is a datetime).
+        close: DataFrame returned by :func:`~stonks_cli.yahoo.download_close`
+            (columns are ticker symbols, index is a datetime).
         symbols: Symbols to extract; those absent from *close* are skipped.
 
     Returns:
@@ -59,7 +58,7 @@ def _yf_last_prices(
 ) -> dict[str, float]:
     """Normalize, batch-download, and return the last closing price per symbol.
 
-    Combines the normalize -> :func:`yf_download_close` ->
+    Combines the normalize -> :func:`~stonks_cli.yahoo.download_close` ->
     :func:`_last_close_per_symbol` pipeline that several ``PriceFetcher``
     methods share.  Returns an empty dict when *symbols* is empty or the
     download fails.
@@ -72,102 +71,10 @@ def _yf_last_prices(
     if not symbols:
         return {}
     normalized = [s.upper() for s in symbols]
-    close = yf_download_close(normalized, period=period, description=description)
+    close = download_close(normalized, period=period, description=description)
     if close is None:
         return {}
     return _last_close_per_symbol(close, normalized)
-
-
-def yf_last_close(symbol: str) -> float | None:
-    """Return the latest price of *symbol* from a one-symbol request.
-
-    Stands in for ``Ticker.fast_info.last_price``, deprecated in yfinance
-    1.9: its warning fired on every call and made up most of the log.
-    While the market is open, Yahoo's daily bar for today carries the
-    current price, so this is the latest price, not only yesterday's close.
-
-    Like ``last_price``, a latest bar without a close (or no bars at all)
-    falls back to the quote's ``regularMarketPrice`` from the same
-    request's metadata; only then is an older close used.  Returns None
-    when Yahoo has no usable price.
-    """
-    ticker = yf.Ticker(symbol.upper(), session=yf_session())
-    # keepna: a dropped trailing row would hide that the latest close is
-    # missing and return an older one ahead of the quote.
-    hist = ticker.history(period="5d", auto_adjust=False, keepna=True)
-    closes = (
-        hist["Close"]
-        if hist is not None and "Close" in hist
-        else pd.Series(dtype=float)
-    )
-    if not closes.empty:
-        latest = valid_price(closes.iloc[-1])
-        if latest is not None:
-            return latest
-    # get_history_metadata() reuses the metadata of the request above.
-    quote = valid_price(ticker.get_history_metadata().get("regularMarketPrice"))
-    if quote is not None:
-        return quote
-    for value in reversed(closes.dropna().tolist()):
-        older = valid_price(value)
-        if older is not None:
-            return older
-    return None
-
-
-def yf_download_close(
-    symbols: list[str],
-    *,
-    period: str,
-    description: str = "price",
-    auto_adjust: bool = True,
-    interval: str | None = None,
-    prepost: bool = False,
-) -> "pd.DataFrame | None":
-    """Call ``yf.download`` and return the ``Close`` DataFrame, or ``None`` on failure.
-
-    Encapsulates the common normalize -> download -> empty-check pattern shared
-    by all batch-download methods.  Each caller is responsible for extracting
-    and interpreting the per-symbol series from the returned DataFrame.
-
-    Args:
-        symbols: Already-normalised ticker list passed directly to yfinance.
-        period: yfinance period string (e.g. ``"1d"``, ``"5d"``).
-        description: Short label used in error log messages.
-        auto_adjust: Passed to ``yf.download`` (default True).
-        interval: Optional bar interval (e.g. ``"1m"``); omitted when None.
-        prepost: Whether to include pre/post-market bars (default False).
-
-    Returns:
-        The ``data["Close"]`` DataFrame (always a DataFrame, never a Series),
-        or ``None`` if the download failed or returned an empty result.
-    """
-    kw: dict = {
-        "tickers": symbols,
-        "period": period,
-        "auto_adjust": auto_adjust,
-        "progress": False,
-        "threads": False,
-        "session": yf_session(),
-    }
-    if interval is not None:
-        kw["interval"] = interval
-    if prepost:
-        kw["prepost"] = True
-    try:
-        data = yf.download(**kw)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("%s download failed for %s: %s", description, symbols, exc)
-        return None
-    if data.empty:
-        return None
-    close = data["Close"]
-    # yfinance returns a Series (not a DataFrame) when a single ticker is
-    # requested and the result has no MultiIndex.  Normalise so callers can
-    # always assume a DataFrame.
-    if isinstance(close, pd.Series):
-        close = close.to_frame(name=symbols[0])
-    return close
 
 
 class QuoteInfo(NamedTuple):
@@ -217,7 +124,7 @@ class PriceFetcher:
             return {}
 
         normalized = [s.upper() for s in symbols]
-        close = yf_download_close(normalized, period="5d", description="previous-close")
+        close = download_close(normalized, period="5d", description="previous-close")
         if close is None:
             return {}
 
@@ -244,7 +151,7 @@ class PriceFetcher:
         exchanges.  Returns ``None`` when no price is available.
         """
         try:
-            return yf_last_close(symbol)
+            return last_price(symbol)
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
             logger.debug("Cannot read a price for %s: %s", symbol, exc)
             return None
@@ -308,7 +215,7 @@ class PriceFetcher:
             return {}
 
         normalized = [s.upper() for s in symbols]
-        close = yf_download_close(
+        close = download_close(
             normalized,
             period="1d",
             description="extended-price",
@@ -338,7 +245,7 @@ class PriceFetcher:
         if not symbols:
             return {}
         normalized = [s.upper() for s in symbols]
-        close = yf_download_close(normalized, period="5d", description="price")
+        close = download_close(normalized, period="5d", description="price")
         if close is None:
             return {}
         return self._extract_latest_with_session(close, normalized)
@@ -413,20 +320,11 @@ class PriceFetcher:
 
         def _get(sym: str) -> tuple[str, QuoteInfo | None]:
             try:
-                # Not fast_info: yfinance 1.9 deprecates it and warns on
-                # every access.
-                meta = yf.Ticker(sym, session=yf_session()).get_history_metadata()
-                exchange = meta.get("exchangeName")
-                currency = meta.get("currency")
+                exchange, currency = quote_metadata(sym)
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Cannot fetch quote info for %s: %s", sym, exc)
                 return sym, None
-            # Unknown tickers have no metadata; guard against non-string
-            # values from odd tickers as well.
-            return sym, QuoteInfo(
-                exchange=exchange if isinstance(exchange, str) else None,
-                currency=currency if isinstance(currency, str) else None,
-            )
+            return sym, QuoteInfo(exchange=exchange, currency=currency)
 
         result: dict[str, QuoteInfo] = {}
         for sym, info in _QUOTE_INFO_EXECUTOR.map(_get, equities):
@@ -490,7 +388,7 @@ class PriceFetcher:
             cross_syms += [f"USD{base}=X", f"{base}USD=X"]
         all_syms = list(dict.fromkeys(direct_syms + inverse_syms + cross_syms))
 
-        close = yf_download_close(
+        close = download_close(
             all_syms, period="1d", description="forex", auto_adjust=False
         )
         downloaded = (

@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 import pandas as pd  # type: ignore[import-untyped]
 
 from stonks_cli.exchanges import quote_price_divisor
-from stonks_cli.fetcher import PriceFetcher, yf_download_close
+from stonks_cli.fetcher import PriceFetcher
 from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio
+from stonks_cli.yahoo import download_close
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def fetch_portfolio_history(
     fx_symbols = [f"{c}{base}=X" for c in currencies]
     fx_symbols += [f"{base}{c}=X" for c in currencies]
 
-    close = yf_download_close(
+    close = download_close(
         symbols + fx_symbols,
         period=period,
         description="history",

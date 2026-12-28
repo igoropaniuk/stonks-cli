@@ -258,7 +258,7 @@ class TestDetailRows:
 class TestCalcPerformance:
     @pytest.fixture(autouse=True)
     def _mock_yf_ticker(self):
-        with patch("stonks_cli.fetcher.yf.Ticker") as mock_cls:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_cls:
             self.mock_ticker_cls = mock_cls
             yield
 
