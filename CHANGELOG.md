@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Python 3.15 support.
 - `stonks show --json` prints the snapshot as JSON: raw prices, values and
   totals per portfolio, with `null` for anything the table shows as `N/A`.
 - `stonks detail SYMBOL --json` prints the financial summary, returns,
