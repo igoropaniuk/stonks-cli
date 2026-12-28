@@ -191,6 +191,14 @@ def format_rows(
     ]
 
 
+def _cell(df, row, column: str) -> float | None:
+    """Return the finite value at *row*, *column* of *df*; None if the column is absent.
+
+    Yahoo leaves out a column when no row has a value for it.
+    """
+    return _finite(df.loc[row, column]) if column in df.columns else None
+
+
 def _fiscal_quarter(ts) -> str:
     """Convert a pandas Timestamp to a fiscal quarter label like 'Q1 FY25'."""
     month = ts.month
@@ -377,9 +385,9 @@ class StockDetailFetcher:
             if eh is not None and not eh.empty:
                 for q_ts in eh.index:
                     eps_quarters.append(_fiscal_quarter(q_ts))
-                    eps_actual.append(_finite(eh.loc[q_ts, "epsActual"]))
-                    eps_estimate.append(_finite(eh.loc[q_ts, "epsEstimate"]))
-                    eps_diff.append(_finite(eh.loc[q_ts, "epsDifference"]))
+                    eps_actual.append(_cell(eh, q_ts, "epsActual"))
+                    eps_estimate.append(_cell(eh, q_ts, "epsEstimate"))
+                    eps_diff.append(_cell(eh, q_ts, "epsDifference"))
         except Exception as exc:  # noqa: BLE001
             logger.warning("Cannot fetch earnings history for %s: %s", symbol, exc)
 

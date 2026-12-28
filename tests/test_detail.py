@@ -857,6 +857,25 @@ class TestFetchStockDetail:
         assert len(detail.rev_quarters) == 2
         assert detail.price_targets["low"] == 140.0
 
+    def test_fetch_keeps_earnings_without_a_difference_column(self):
+        self.ticker.info = {}
+        self.ticker.history.return_value = pd.DataFrame()
+        self.ticker.earnings_history = pd.DataFrame(
+            {"epsActual": [1.50, 1.60], "epsEstimate": [1.45, 1.55]},
+            index=pd.to_datetime(["2025-01-15", "2025-04-15"]),
+        )
+        self.ticker.earnings_estimate = pd.DataFrame()
+        self.ticker.quarterly_income_stmt = pd.DataFrame()
+        self.ticker.analyst_price_targets = {}
+        self.ticker.recommendations_summary = pd.DataFrame()
+
+        detail = StockDetailFetcher().fetch_stock_detail("TEST")
+
+        assert detail.eps_quarters == ["Q1 FY25", "Q2 FY25"]
+        assert detail.eps_actual == [1.50, 1.60]
+        assert detail.eps_estimate == [1.45, 1.55]
+        assert detail.eps_diff == [None, None]
+
     def test_fetch_with_recommendations(self):
         self.ticker.info = {
             "recommendationKey": "strong_buy",

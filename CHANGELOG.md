@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The EPS table in the detail view no longer stops after the first quarter
+  when Yahoo leaves a column, such as the EPS difference, out of the
+  earnings history.
 - The dashboard no longer drops a bracketed part of an instrument label,
   such as `[@AUCTION]` in `T-BILL [@AUCTION]`: cells were read as markup.
 - News feed empty again: Yahoo's ticker news endpoint started returning an
