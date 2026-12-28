@@ -1,6 +1,8 @@
 """CLI entry point for the stonks portfolio tracker."""
 
+import json
 import logging
+import os
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -18,7 +20,9 @@ from stonks_cli.serialize import show_data, to_json
 from stonks_cli.serve import (
     DEFAULT_HOST,
     DEFAULT_PORT,
-    dashboard_command,
+    SERVE_ARGS_ENV,
+    child_command,
+    dashboard_args,
     is_loopback,
     is_wildcard,
 )
@@ -326,13 +330,15 @@ def serve(
             "can reach it sees your portfolio. Use a reverse proxy with auth.",
             err=True,
         )
-    command = dashboard_command(
-        [store.path for store in stores],
-        refresh,
-        read_only=not allow_edits,
-        log_level=ctx.obj["log_level"],
+    os.environ[SERVE_ARGS_ENV] = json.dumps(
+        dashboard_args(
+            [store.path for store in stores],
+            refresh,
+            read_only=not allow_edits,
+            log_level=ctx.obj["log_level"],
+        )
     )
-    server = StonksServer(command, host=host, port=port, public_url=public_url)
+    server = StonksServer(child_command(), host=host, port=port, public_url=public_url)
     try:
         server.serve()
     except OSError as exc:
