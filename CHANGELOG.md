@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Crypto prices no longer open a new CoinGecko connection pool on every
+  refresh; one is shared for the whole session.
 - A zero price from Yahoo or CoinGecko now counts as missing instead of
   showing as a 100% loss: the next source is tried (Yahoo's daily price
   after its minute bars, Yahoo after CoinGecko), and the row shows N/A

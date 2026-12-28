@@ -11,12 +11,31 @@ import httpx
 logger = logging.getLogger(__name__)
 
 
+_BASE_URL = "https://api.coingecko.com/api/v3"
+
 # Module-level cache: base symbol (uppercase, e.g. "BTC") -> CoinGecko ID.
-# Populated lazily by CryptoFetcher._ensure_coin_list() (bulk) and
-# _resolve_via_search() (per-symbol fallback).
+# Populated lazily by load_coin_list() (bulk) and
+# CryptoFetcher._resolve_via_search() (per-symbol fallback).
 _cg_symbol_to_id: dict[str, str] = {}
 _cg_coin_list_loaded: bool = False
 _cg_lock = threading.Lock()
+
+# One HTTP client per API key for the whole process, like yf_session():
+# a client per refresh kept its connection pool open until garbage
+# collection.
+_clients: dict[str | None, httpx.Client] = {}
+_clients_lock = threading.Lock()
+
+
+def _client(api_key: str | None) -> httpx.Client:
+    """Return the shared CoinGecko client for *api_key*."""
+    with _clients_lock:
+        client = _clients.get(api_key)
+        if client is None:
+            headers = {"x-cg-demo-api-key": api_key} if api_key else {}
+            client = httpx.Client(base_url=_BASE_URL, headers=headers, timeout=30.0)
+            _clients[api_key] = client
+        return client
 
 
 def _crypto_base(symbol: str) -> str:
@@ -41,8 +60,45 @@ def resolve_coin_id(symbol: str, external_id: str | None = None) -> str | None:
     """
     if external_id:
         return external_id
-    CryptoFetcher._ensure_coin_list()
+    load_coin_list()
     return _cg_symbol_to_id.get(_crypto_base(symbol))
+
+
+def load_coin_list() -> None:
+    """Load the bundled coin-list mapping into the module cache.
+
+    The mapping file (``data/coingecko_coins.json``) is a JSON dict of
+    ``SYMBOL -> coingecko_id`` for all unambiguous symbols (exactly one
+    coin uses that ticker).  It is regenerated at release time.
+
+    Ambiguous symbols (multiple coins share a ticker) are not in the
+    file and will fall through to ``_resolve_via_search``.
+    """
+    global _cg_coin_list_loaded  # noqa: PLW0603
+    if _cg_coin_list_loaded:
+        return
+    with _cg_lock:
+        if _cg_coin_list_loaded:
+            return
+        try:
+            data = (
+                importlib.resources.files("stonks_cli.data")
+                .joinpath("coingecko_coins.json")
+                .read_text(encoding="utf-8")
+            )
+            mapping: dict[str, str] = json.loads(data)
+            for sym, cg_id in mapping.items():
+                if sym not in _cg_symbol_to_id:
+                    _cg_symbol_to_id[sym] = cg_id
+            _cg_coin_list_loaded = True
+        except FileNotFoundError:
+            logger.warning("CoinGecko coin list file not found.")
+        except json.JSONDecodeError:
+            logger.warning("CoinGecko coin list file is malformed JSON.")
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Unexpected error loading CoinGecko coin list", exc_info=True
+            )
 
 
 def _coingecko_error_summary(exc: BaseException) -> str:
@@ -73,55 +129,8 @@ class CryptoFetcher:
     4. Lowercased base symbol as a last-resort heuristic.
     """
 
-    _BASE_URL = "https://api.coingecko.com/api/v3"
-
     def __init__(self) -> None:
-        api_key = os.environ.get("COINGECKO_DEMO_API_KEY")
-        headers: dict[str, str] = {}
-        if api_key:
-            headers["x-cg-demo-api-key"] = api_key
-        self._http = httpx.Client(
-            base_url=self._BASE_URL,
-            headers=headers,
-            timeout=30.0,
-        )
-
-    @staticmethod
-    def _ensure_coin_list() -> None:
-        """Load the bundled coin-list mapping into the module cache.
-
-        The mapping file (``data/coingecko_coins.json``) is a JSON dict of
-        ``SYMBOL -> coingecko_id`` for all unambiguous symbols (exactly one
-        coin uses that ticker).  It is regenerated at release time.
-
-        Ambiguous symbols (multiple coins share a ticker) are not in the
-        file and will fall through to ``_resolve_via_search``.
-        """
-        global _cg_coin_list_loaded  # noqa: PLW0603
-        if _cg_coin_list_loaded:
-            return
-        with _cg_lock:
-            if _cg_coin_list_loaded:
-                return
-            try:
-                data = (
-                    importlib.resources.files("stonks_cli.data")
-                    .joinpath("coingecko_coins.json")
-                    .read_text(encoding="utf-8")
-                )
-                mapping: dict[str, str] = json.loads(data)
-                for sym, cg_id in mapping.items():
-                    if sym not in _cg_symbol_to_id:
-                        _cg_symbol_to_id[sym] = cg_id
-                _cg_coin_list_loaded = True
-            except FileNotFoundError:
-                logger.warning("CoinGecko coin list file not found.")
-            except json.JSONDecodeError:
-                logger.warning("CoinGecko coin list file is malformed JSON.")
-            except Exception:  # noqa: BLE001
-                logger.warning(
-                    "Unexpected error loading CoinGecko coin list", exc_info=True
-                )
+        self._http = _client(os.environ.get("COINGECKO_DEMO_API_KEY") or None)
 
     def _resolve_via_search(self, base_symbol: str) -> str | None:
         """Use ``/search`` to find the CoinGecko ID for *base_symbol*.
@@ -216,7 +225,7 @@ class CryptoFetcher:
 
         Orchestrates three resolution passes in order of cost:
         1. Caller-supplied *external_ids* + module-level cache (no I/O).
-        2. Bulk ``/coins/list`` cache after :meth:`_ensure_coin_list`.
+        2. Bulk ``/coins/list`` cache after :func:`load_coin_list`.
         3. Per-symbol ``/search`` API calls for anything still unknown.
 
         If *external_ids* contains an entry for a symbol it is used
@@ -231,7 +240,7 @@ class CryptoFetcher:
             return mapping
 
         # Pass 2: bulk /coins/list for unambiguous symbols.
-        self._ensure_coin_list()
+        load_coin_list()
         cache_hits, needs_search = self._resolve_without_api(unresolved)
         mapping.update(cache_hits)
 
