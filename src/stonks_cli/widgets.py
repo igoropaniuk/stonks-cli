@@ -2,11 +2,13 @@
 
 from typing import Any
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.dom import NoScreen
 from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Static
@@ -38,7 +40,7 @@ class PortfolioTableWidget(Widget):
 
     DEFAULT_CSS = """
     PortfolioTableWidget { height: auto; width: 1fr; }
-    PortfolioTableWidget DataTable { overflow-x: hidden; }
+    PortfolioTableWidget DataTable { overflow-x: auto; }
     """
 
     def __init__(
@@ -53,6 +55,8 @@ class PortfolioTableWidget(Widget):
         self._row_meta: dict[str, RowMeta] = {}
         # Indexes into TABLE_COLUMNS of the columns on screen.
         self._columns = visible_columns(wide=False)
+        # Widest cell (header included) of each column on screen.
+        self._content_widths: list[int] = []
         # Cached market data: populated by refresh_data(), reused on sort.
         self._portfolio: Portfolio | None = None
         self._snap: MarketSnapshot = MarketSnapshot()
@@ -79,13 +83,15 @@ class PortfolioTableWidget(Widget):
         columns = visible_columns(wide)
         if columns == self._columns:
             return
+        # Clearing the columns resets the cursor: keep it on the same row.
+        selected = self._cursor_key()
         self._columns = columns
         if self._sort_column not in columns:
             self._sort_column = None
             self._sort_reverse = False
         self.query_one(DataTable).clear(columns=True)
         self._add_columns()
-        self._repaint()
+        self._repaint(selected)
 
     def on_resize(self) -> None:
         self._resize_columns()
@@ -98,28 +104,57 @@ class PortfolioTableWidget(Widget):
         n = len(cols)
         # Each column has 1-char padding on each side inside the DataTable.
         # Total overhead = 2 * n chars.
-        available = max(n, self.size.width - 2 * n)
-        weights = pick_columns(TABLE_COL_WEIGHTS, self._columns)
-        total_weight = sum(weights)
-        # Pre-allocate minimum width of 1 to every column, then distribute
-        # the remaining space proportionally so widths never go negative.
-        widths = [1] * n
-        remaining = available - n
+        available = self.size.width - 2 * n
+        widths = self._shared_widths(cols)
+        # Every column fits its widest cell, so amounts are never cut; the
+        # space left over is shared out by weight.  When even that does not
+        # fit, the table scrolls horizontally.
+        remaining = available - sum(widths)
         if remaining > 0:
+            weights = pick_columns(TABLE_COL_WEIGHTS, self._columns)
+            total_weight = sum(weights)
             for i in range(n):
                 widths[i] += int(remaining * weights[i] / total_weight)
-        # Assign any rounding remainder to the last column so total fills exactly.
-        widths[-1] += available - sum(widths)
+            # The rounding remainder goes to the last column.
+            widths[-1] += available - sum(widths)
         for col, width in zip(cols, widths):
             col.width = width
             col.auto_width = False
         table.refresh()
+
+    def _shared_widths(self, cols: list[Any]) -> list[int]:
+        """Return the widest cell of each column across every portfolio table.
+
+        Sizing each table on its own would leave the columns of stacked
+        portfolios out of line.
+        """
+        widths = [col.label.cell_len for col in cols]
+        for table in self._tables():
+            if table._columns == self._columns:
+                if len(table._content_widths) == len(widths):
+                    widths = [max(a, b) for a, b in zip(widths, table._content_widths)]
+        return widths
+
+    def _tables(self) -> list["PortfolioTableWidget"]:
+        """Return every portfolio table on this widget's screen."""
+        try:
+            return list(self.screen.query(PortfolioTableWidget))
+        except NoScreen:
+            return [self]
 
     def refresh_data(self, portfolio: Portfolio, snap: MarketSnapshot) -> None:
         """Push new data into the widget and repaint."""
         self._portfolio = portfolio
         self._snap = snap
         self._repaint()
+
+    def _cursor_key(self) -> str | None:
+        """Return the key of the row under the cursor, or None."""
+        table = self.query_one(DataTable)
+        try:
+            return str(table.ordered_rows[table.cursor_row].key.value)
+        except (IndexError, AttributeError):
+            return None
 
     def get_row_meta(self) -> RowMeta | None:
         """Return the RowMeta for the row currently under the cursor."""
@@ -162,11 +197,15 @@ class PortfolioTableWidget(Widget):
     # Internal rendering
     # ------------------------------------------------------------------
 
-    def _repaint(self) -> None:
+    def _repaint(self, selected: str | None = None) -> None:
+        """Redraw the rows, keeping the cursor on *selected* or its row."""
         if self._portfolio is None:
             return
         table = self.query_one(DataTable)
-        self._render_rows(table)
+        self._render_rows(table, selected or self._cursor_key())
+        # New contents can widen a column of every table, not just this one.
+        for widget in self._tables():
+            widget._resize_columns()
 
     def _apply_sort(self, rows: list[TuiRowData]) -> list[TuiRowData]:
         if self._sort_column is None:
@@ -178,18 +217,29 @@ class PortfolioTableWidget(Widget):
             reverse=self._sort_reverse,
         )
 
+    def _add_row(self, table: DataTable, cells: tuple[Any, ...], key: str) -> None:
+        shown = pick_columns(cells, self._columns)
+        table.add_row(*shown, key=key)
+        self._content_widths = [
+            max(width, cell_len(str(cell)))
+            for width, cell in zip(self._content_widths, shown, strict=True)
+        ]
+
     def _write_rows(self, table: DataTable, rows: list[TuiRowData]) -> None:
         self._row_meta.clear()
         for _, cells, meta in rows:
             rkey = f"{meta.kind.name}:{meta.symbol}"
-            table.add_row(*pick_columns(cells, self._columns), key=rkey)
+            self._add_row(table, cells, rkey)
             self._row_meta[rkey] = meta
 
-    def _render_rows(self, table: DataTable) -> None:
+    def _render_rows(self, table: DataTable, selected: str | None) -> None:
         portfolio = self._portfolio
         assert portfolio is not None
         saved_cursor = table.cursor_coordinate
         table.clear()
+        self._content_widths = [
+            cell_len(label) for label in pick_columns(TABLE_COLUMNS, self._columns)
+        ]
         rows = to_tui_rows(build_row_data(portfolio, self._snap))
         self._write_rows(table, self._apply_sort(rows))
         # The TOTAL row stays last regardless of sorting and has no
@@ -198,8 +248,13 @@ class PortfolioTableWidget(Widget):
             portfolio, self._snap.quotes, self._snap.rates(portfolio.base_currency)
         )
         total = total_row_cells(totals, portfolio.base_currency, self.wide)
-        table.add_row(*pick_columns(total, self._columns), key=TOTAL_ROW_KEY)
-        table.move_cursor(row=saved_cursor.row, column=saved_cursor.column)
+        self._add_row(table, total, TOTAL_ROW_KEY)
+        # Follow the selected row to wherever sorting put it; when it is
+        # gone (removed), stay at the same position.
+        row = saved_cursor.row
+        if selected is not None and selected in table.rows:
+            row = table.get_row_index(selected)
+        table.move_cursor(row=row, column=0)
 
 
 class NewsFeedWidget(Widget, can_focus=True, can_focus_children=False):

@@ -758,6 +758,89 @@ async def test_sort_survives_the_column_toggle(portfolio: Portfolio) -> None:
 
 
 @pytest.mark.asyncio
+async def test_column_toggle_keeps_the_selected_row(portfolio: Portfolio) -> None:
+    prices = {"AAPL": 160.0, "NVDA": 90.0}
+    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        table = app.query_one(DataTable)
+        widget = app.query_one(PortfolioTableWidget)
+
+        def selected() -> str:
+            meta = widget.get_row_meta()
+            assert meta is not None
+            return meta.symbol
+
+        table.move_cursor(row=1)
+        await pilot.press("c")
+        await pilot.pause()
+        assert selected() == "NVDA"
+
+        # Weight descending puts NVDA (53%) first, and the cursor follows.
+        weight = TABLE_COLUMNS.index("Weight")
+        key = list(table.columns.keys())[weight]
+        for _ in range(2):
+            table.post_message(
+                DataTable.HeaderSelected(
+                    table, key, weight, label=table.columns[key].label
+                )
+            )
+            await pilot.pause()
+        assert table.cursor_row == 0
+        assert selected() == "NVDA"
+
+        # Hiding Weight drops the sort, which moves NVDA back to row 1.
+        await pilot.press("c")
+        await pilot.pause()
+        assert table.cursor_row == 1
+        assert selected() == "NVDA"
+
+
+@pytest.mark.asyncio
+async def test_wide_columns_fit_their_amounts() -> None:
+    big = Portfolio(
+        positions=[
+            Position(symbol="BIG", quantity=100_000, avg_cost=100.0),
+            Position(symbol="AAPL", quantity=1, avg_cost=150.0),
+        ]
+    )
+    prices = {"BIG": 111.1104, "AAPL": 160.0}
+    app = PortfolioApp(portfolios=[big], prices=prices, forex_rates=USD_RATES)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("c")
+        await pilot.pause()
+        table = app.query_one(DataTable)
+        base = TABLE_COLUMNS.index("Base Value")
+        assert str(table.get_cell_at((0, base))) == "11,111,040.00"
+        # No column is narrower than its widest cell, so nothing is cut;
+        # the table scrolls horizontally instead.
+        for i, col in enumerate(table.ordered_columns):
+            cells = [str(table.get_cell_at((r, i))) for r in range(table.row_count)]
+            assert col.width >= max(len(c) for c in [str(col.label), *cells])
+        assert table.virtual_size.width > table.size.width
+
+
+@pytest.mark.asyncio
+async def test_stacked_portfolios_keep_their_columns_aligned() -> None:
+    small = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=150.0)])
+    big = Portfolio(
+        positions=[Position(symbol="BIG", quantity=100_000, avg_cost=100.0)]
+    )
+    prices = {"BIG": 111.1104, "AAPL": 160.0}
+    app = PortfolioApp(portfolios=[small, big], prices=prices, forex_rates=USD_RATES)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        for _ in range(2):
+            await pilot.pause()
+            tables = list(app.query(DataTable))
+            widths = [[col.width for col in t.ordered_columns] for t in tables]
+            assert widths[0] == widths[1]
+            await pilot.press("c")
+
+
+@pytest.mark.asyncio
 async def test_populate_for_no_matches_returns_early() -> None:
     """_populate_for returns without error when widgets are gone."""
     p1 = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
