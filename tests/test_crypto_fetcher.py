@@ -11,6 +11,7 @@ from stonks_cli.crypto_fetcher import (
     CryptoFetcher,
     _coingecko_error_summary,
     _crypto_base,
+    load_coin_list,
 )
 
 # ---------------------------------------------------------------------------
@@ -68,6 +69,13 @@ def test_init_with_api_key():
         assert fetcher._http.headers.get("x-cg-demo-api-key") == "testkey"
 
 
+def test_fetchers_share_one_client():
+    """Regression: every refresh built a CryptoFetcher with its own
+    httpx.Client that was never closed, so connections piled up."""
+    with patch.dict("os.environ", {"COINGECKO_DEMO_API_KEY": "k1"}):
+        assert CryptoFetcher()._http is CryptoFetcher()._http
+
+
 def test_init_without_api_key():
     with patch.dict("os.environ", {}, clear=True):
         # Remove the key if present
@@ -79,7 +87,7 @@ def test_init_without_api_key():
 
 
 # ---------------------------------------------------------------------------
-# _ensure_coin_list
+# load_coin_list
 # ---------------------------------------------------------------------------
 
 
@@ -96,55 +104,55 @@ def reset_coin_cache():
     cf_module._cg_coin_list_loaded = original_loaded
 
 
-def test_ensure_coin_list_loads_mapping():
+def test_load_coin_list_loads_mapping():
     fake_json = json.dumps({"BTC": "bitcoin", "ETH": "ethereum"})
     mock_resource = MagicMock()
     mock_resource.read_text.return_value = fake_json
 
     with patch("importlib.resources.files") as mock_files:
         mock_files.return_value.joinpath.return_value = mock_resource
-        CryptoFetcher._ensure_coin_list()
+        load_coin_list()
 
     assert cf_module._cg_symbol_to_id.get("BTC") == "bitcoin"
     assert cf_module._cg_symbol_to_id.get("ETH") == "ethereum"
     assert cf_module._cg_coin_list_loaded is True
 
 
-def test_ensure_coin_list_skips_if_already_loaded():
+def test_load_coin_list_skips_if_already_loaded():
     cf_module._cg_coin_list_loaded = True
     cf_module._cg_symbol_to_id["BTC"] = "bitcoin"
 
     with patch("importlib.resources.files") as mock_files:
-        CryptoFetcher._ensure_coin_list()
+        load_coin_list()
         mock_files.assert_not_called()
 
 
-def test_ensure_coin_list_file_not_found():
+def test_load_coin_list_file_not_found():
     with patch("importlib.resources.files") as mock_files:
         mock_files.return_value.joinpath.return_value.read_text.side_effect = (
             FileNotFoundError()
         )
-        CryptoFetcher._ensure_coin_list()  # should not raise
+        load_coin_list()  # should not raise
 
     assert cf_module._cg_coin_list_loaded is False
 
 
-def test_ensure_coin_list_malformed_json():
+def test_load_coin_list_malformed_json():
     with patch("importlib.resources.files") as mock_files:
         mock_files.return_value.joinpath.return_value.read_text.return_value = (
             "not-json{{{"
         )
-        CryptoFetcher._ensure_coin_list()  # should not raise
+        load_coin_list()  # should not raise
 
     assert cf_module._cg_coin_list_loaded is False
 
 
-def test_ensure_coin_list_unexpected_exception():
+def test_load_coin_list_unexpected_exception():
     with patch("importlib.resources.files") as mock_files:
         mock_files.return_value.joinpath.return_value.read_text.side_effect = (
             RuntimeError("disk error")
         )
-        CryptoFetcher._ensure_coin_list()  # should not raise
+        load_coin_list()  # should not raise
 
     assert cf_module._cg_coin_list_loaded is False
 
