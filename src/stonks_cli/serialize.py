@@ -17,7 +17,13 @@ from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
 from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_totals
 from stonks_cli.news_fetcher import NewsItem
-from stonks_cli.portfolio_table import RowData, RowKind, build_row_data, total_chg_pct
+from stonks_cli.portfolio_table import (
+    RowData,
+    RowKind,
+    build_row_data,
+    total_chg_pct,
+    total_pnl_pct,
+)
 from stonks_cli.stock_detail import StockDetail
 
 
@@ -46,6 +52,7 @@ def _row(rd: RowData) -> dict[str, Any]:
             "amount": _num(rd.qty),
             "rate": _num(rd.last),
             "market_value": _num(rd.mkt_value),
+            "weight_pct": _num(rd.weight),
         }
     row: dict[str, Any] = {
         "kind": "position" if rd.kind == RowKind.POSITION else "watchlist",
@@ -69,7 +76,10 @@ def _row(rd: RowData) -> dict[str, Any]:
     if rd.kind == RowKind.POSITION:
         row |= {
             "market_value": _num(rd.mkt_value),
+            "market_value_base": _num(rd.base_value),
             "unrealized_pnl": _num(rd.pnl),
+            "unrealized_pnl_pct": _num(rd.pnl_pct),
+            "weight_pct": _num(rd.weight),
         }
     return row
 
@@ -81,6 +91,7 @@ def _totals(totals: PortfolioTotals) -> dict[str, Any]:
         "daily_change": _num(totals.daily_chg),
         "daily_change_pct": _num(total_chg_pct(totals)),
         "unrealized_pnl": _num(totals.pnl),
+        "unrealized_pnl_pct": _num(total_pnl_pct(totals)),
     }
 
 

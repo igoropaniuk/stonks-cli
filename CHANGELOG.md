@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wide view in the dashboard: press `c` to add Base Value (market value in
   the base currency), P&L % and Weight columns; `stonks show --wide` prints
   them too.
+- `stonks show --json` rows carry the same values as `market_value_base`,
+  `unrealized_pnl_pct` and `weight_pct`, and the totals
+  `unrealized_pnl_pct`.
 - `stonks show --json` prints the snapshot as JSON: raw prices, values and
   totals per portfolio, with `null` for anything the table shows as `N/A`.
 - `stonks detail SYMBOL --json` prints the financial summary, returns,
