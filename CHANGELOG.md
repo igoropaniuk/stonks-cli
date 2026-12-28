@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README is cut down to installation and a quick start. The reference
+  material (portfolio file, ticker symbols, bonds, commands, JSON output,
+  dashboard, backtesting, Docker, logging) moved to pages in `docs/`.
 - The dashboard's separate "Total" line is replaced by a bold TOTAL row
   pinned to the bottom of each portfolio table.  Besides market value it
   now shows today's value change (Daily Chg and Daily Chg %) and the total

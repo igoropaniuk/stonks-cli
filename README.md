@@ -11,14 +11,7 @@
 
 Track your investment portfolio directly from the terminal.
 
-![demo](docs/assets/demo.gif)
-
-**Quick start:**
-
-```bash
-pip install stonks-cli
-stonks demo # create demo portfolio
-```
+![demo][demo-img]
 
 **Features:**
 
@@ -33,54 +26,49 @@ stonks demo # create demo portfolio
 - **Bonds** -- Treasuries priced from Treasury data, others at a manual price
 - **Multi-portfolio** -- side-by-side YAML files with multiple `-p` flags
 - **Multi-currency** -- totals converted to a base currency using forex rates
-
-## Table of Contents
-
-- [Installation](#installation)
-- [Portfolio configuration](#portfolio-configuration)
-- [Usage](#usage)
-- [Dashboard](#dashboard)
-- [Documentation](#documentation)
-- [Market analysis](#market-analysis)
-- [Contributing](#contributing)
-- [License](#license)
-
----
+- **JSON output** -- `--json` on `show`, `detail` and `feed` for scripts
 
 ## Installation
 
-**Requirements:** Python 3.11+
-
-### [Homebrew](https://brew.sh/) (macOS / Linux)
+Requires Python 3.11 or newer.
 
 ```bash
+pipx install stonks-cli        # recommended: keeps the tool isolated
+uv tool install stonks-cli     # or with uv
+pip install stonks-cli         # or with pip
+
+# Homebrew (macOS / Linux)
 brew tap igoropaniuk/tap
 brew install stonks-cli
 ```
 
-### [pip](https://pip.pypa.io/)
+## Quick start
+
+Try the dashboard with a sample portfolio; your own files are not touched:
 
 ```bash
-pip install stonks-cli
+stonks demo
 ```
 
-### [pipx](https://pipx.pypa.io/) (recommended -- keeps the tool isolated)
+Then build your own portfolio. It is saved to
+`~/.config/stonks/portfolio.yaml`:
 
 ```bash
-pipx install stonks-cli
+stonks add AAPL 10 150.00      # 10 shares at 150.00
+stonks add ASML.AS 5 680.00    # Yahoo Finance tickers; .AS is Amsterdam
+stonks add BTC-USD 0.5 60000   # crypto, priced via CoinGecko
+stonks add-cash USD 5000
+stonks watchlist add TSLA      # track a symbol you do not hold
+
+stonks                         # open the dashboard
+stonks show                    # or print a snapshot and exit
 ```
 
-### [uv](https://docs.astral.sh/uv/)
+In the dashboard, press `a` to add a position, `Enter` for a stock's
+detail screen, `g` for its candlestick chart, `n` for news, `b` to backtest
+and `q` to quit.
 
-```bash
-uv tool install stonks-cli
-```
-
-## Portfolio configuration
-
-Your portfolio is a YAML file, `~/.config/stonks/portfolio.yaml` by default.
-The `add`, `add-cash` and `watchlist` commands create and update it, or you
-can write it by hand:
+The portfolio file is plain YAML, so you can also write it by hand:
 
 ```yaml
 portfolio:
@@ -89,84 +77,64 @@ portfolio:
     - symbol: AAPL
       quantity: 10
       avg_cost: 150.00
-    - symbol: ASML.AS     # Yahoo Finance ticker; .AS is Euronext Amsterdam
+    - symbol: ASML.AS
       quantity: 5
       avg_cost: 680.00
       currency: EUR
   cash:
     - currency: USD
-      amount: 1000.00
+      amount: 5000.00
   watchlist:
     - symbol: TSLA
 ```
 
-See [docs/portfolio.md](docs/portfolio.md) for every field,
-[docs/symbols.md](docs/symbols.md) for exchange suffixes and crypto, and
-[docs/bonds.md](docs/bonds.md) for individual bonds.
-
----
-
-## Usage
-
-```bash
-stonks                       # open the dashboard
-stonks show                  # print the portfolio and exit
-stonks add AAPL 10 150.00    # buy 10 shares at 150.00
-stonks remove AAPL 5         # sell 5 of them
-stonks add-cash USD 5000     # deposit cash
-stonks watchlist add TSLA    # track a symbol you do not hold
-stonks -p work show          # use ~/.config/stonks/work.yaml
-```
-
-See [docs/commands.md](docs/commands.md) for every command and option,
-including JSON output, broker import and `stonks doctor`.
-
----
-
-## Dashboard
-
-Run `stonks` to open the dashboard. Press `a` to add a position, `Enter`
-for a stock's detail screen, `g` for its candlestick chart (or the
-portfolio history on the TOTAL row), `n` for news, `b` to backtest and `q`
-to quit.
-
-See [docs/dashboard.md](docs/dashboard.md) for the columns, session labels,
-every shortcut and each screen.
-
----
+Use `-p NAME` for another portfolio (`~/.config/stonks/NAME.yaml`), and
+repeat it to show several side by side: `stonks -p personal -p work`.
 
 ## Documentation
 
-- [Portfolio file](docs/portfolio.md) -- every field of the YAML file
-- [Ticker symbols](docs/symbols.md) -- exchange suffixes and crypto
-- [Bonds](docs/bonds.md) -- individual bonds and how they are priced
-- [Commands](docs/commands.md) -- every command and option
-- [JSON output](docs/json.md) -- `--json` for `show`, `detail` and `feed`
-- [Dashboard](docs/dashboard.md) -- columns, shortcuts and screens
-- [Backtesting](docs/backtesting.md) -- simulate the portfolio's history
-- [Importing from Interactive Brokers](docs/import/interactive-brokers.md)
-- [Running with Docker](docs/docker.md)
-- [Logging](docs/logging.md) -- where the log file is and how to make it
+- [Portfolio file][portfolio] -- every field of the YAML file
+- [Ticker symbols][symbols] -- exchange suffixes and crypto
+- [Bonds][bonds] -- individual bonds and how they are priced
+- [Commands][commands] -- every command and option
+- [JSON output][json] -- `--json` for `show`, `detail` and `feed`
+- [Dashboard][dashboard] -- columns, shortcuts and screens
+- [Backtesting][backtesting] -- simulate the portfolio's history
+- [Importing from Interactive Brokers][interactive-brokers]
+- [Running with Docker][docker]
+- [Logging][logging] -- where the log file is and how to make it
   verbose
-
----
 
 ## Market analysis
 
-![stonks](docs/assets/stonks.png)
+![stonks][stonks-img]
 
 Looks bullish.
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for
+Contributions are welcome! Please read [CONTRIBUTING.md][contributing] for
 development setup, coding style, commit message conventions, and the pull
 request workflow.
 
-For the release process, see [RELEASING.md](RELEASING.md).
-
----
+For the release process, see [RELEASING.md][releasing].
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE][license] for details.
+
+[demo-img]: https://raw.githubusercontent.com/igoropaniuk/stonks-cli/main/docs/assets/demo.gif
+[portfolio]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/portfolio.md
+[symbols]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/symbols.md
+[bonds]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/bonds.md
+[commands]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/commands.md
+[json]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/json.md
+[dashboard]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/dashboard.md
+[backtesting]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/backtesting.md
+[interactive-brokers]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/import/interactive-brokers.md
+[docker]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/docker.md
+[logging]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/logging.md
+[stonks-img]: https://raw.githubusercontent.com/igoropaniuk/stonks-cli/main/docs/assets/stonks.png
+[contributing]: https://github.com/igoropaniuk/stonks-cli/blob/main/CONTRIBUTING.md
+[releasing]: https://github.com/igoropaniuk/stonks-cli/blob/main/RELEASING.md
+[license]: https://github.com/igoropaniuk/stonks-cli/blob/main/LICENSE
