@@ -40,11 +40,7 @@ stonks demo # create demo portfolio
 - [Portfolio configuration](#portfolio-configuration)
 - [Usage](#usage)
 - [Dashboard](#dashboard)
-- [Logging](#logging)
-- [Running with Docker](#running-with-docker)
-  - [Build the image](#build-the-image)
-  - [Run the container](#run-the-container)
-- [Backtesting](#backtesting)
+- [Documentation](#documentation)
 - [Market analysis](#market-analysis)
 - [Contributing](#contributing)
 - [License](#license)
@@ -139,117 +135,19 @@ every shortcut and each screen.
 
 ---
 
-## Logging
+## Documentation
 
-stonks-cli writes structured log messages to a platform-specific file:
-
-| Platform | Path                                    |
-| -------- | --------------------------------------- |
-| Linux    | `~/.local/state/stonks/log/stonks.log`  |
-| macOS    | `~/Library/Logs/stonks/stonks.log`      |
-| Windows  | `%LOCALAPPDATA%\stonks\Logs\stonks.log` |
-
-The default verbosity is `WARNING` (only warnings and errors are recorded).
-Use `--log-level` to capture more detail:
-
-```bash
-# Capture all debug output
-stonks --log-level DEBUG
-
-# Capture info and above
-stonks --log-level INFO dashboard --refresh 30
-```
-
-Log entries follow the format:
-
-```text
-YYYY-MM-DDTHH:MM:SS  LEVEL     logger_name  message
-```
-
----
-
-## Running with Docker
-
-### Build the image
-
-```bash
-docker build -t stonks .
-```
-
-### Run the container
-
-```bash
-docker run --rm -it \
-  -v ~/.config/stonks:/data:ro \
-  stonks --portfolio /data/portfolio.yaml dashboard
-```
-
-The `-v` flag bind-mounts a local directory into the container at `/data`.
-`~/.config/stonks` is where stonks keeps `portfolio.yaml` by default on Linux;
-replace it with the directory that holds your own portfolio file. To try the
-app without a portfolio, run `docker run --rm -it stonks demo`.
-
-Drop `:ro` if you want `add` / `remove` commands to persist changes back to
-the host. Mount the directory, not the file itself: changes are saved by
-writing a temporary file next to the portfolio and renaming it over the old
-one, which fails on a file that is itself a mount point.
-
-The container runs as user `stonks` (uid 1000). If your host user has a
-different uid and you mount a directory read-write, run as your own user so
-saved files keep your ownership:
-
-```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v ~/.config/stonks:/data \
-  stonks --portfolio /data/portfolio.yaml add AAPL 1 150
-```
-
-`HOME=/tmp` gives the log file a writable location, since that uid has no
-home directory in the image.
-
----
-
-## Backtesting
-
-Press **`b`** from the dashboard to open the backtest configuration form.
-Backtesting simulates how your portfolio's current allocation would have
-performed over a historical period, compared against a benchmark index.
-
-### Configuration
-
-| Field            | Default | Description                                           |
-| ---------------- | ------- | ----------------------------------------------------- |
-| Benchmark Symbol | `SPY`   | Ticker to compare against (e.g. `SPY`, `QQQ`, `VT`)   |
-| Starting Amount  | `10000` | Initial investment amount in USD                      |
-| Start Year       | `2010`  | First year of the simulation                          |
-| End Year         | current | Last year of the simulation                           |
-| Yearly Cashflows | `0`     | Additional amount contributed each year               |
-| Rebalancing      | none    | `none`, `monthly`, or `annual` rebalancing strategy   |
-| Skip unavailable | on      | Skip positions without historical data for the period |
-
-The portfolio's current allocation weights are held constant throughout the
-simulation. Historical prices are fetched from Yahoo Finance.
-
-### Results
-
-The backtest results screen displays:
-
-- **Portfolio Growth chart** -- cumulative value of the portfolio vs. the
-  benchmark over the full period
-- **Annual Returns chart** -- side-by-side grouped bar chart showing yearly
-  returns for the portfolio and benchmark, with annotated values
-- **Summary statistics** -- CAGR, max drawdown, Sharpe ratio, best/worst year,
-  and final portfolio value for both the portfolio and the benchmark
-
-If any position symbols lack historical data for the requested start year and
-**Skip unavailable** is unchecked, an error message is shown with the earliest
-available date for each symbol. When the checkbox is enabled (the default),
-those positions are excluded automatically and their weights are redistributed
-among the remaining symbols. Skipped positions are listed at the top of the
-results screen. The benchmark symbol is always required regardless of this
-setting.
-
-Press **Escape** or **Q** to return to the dashboard.
+- [Portfolio file](docs/portfolio.md) -- every field of the YAML file
+- [Ticker symbols](docs/symbols.md) -- exchange suffixes and crypto
+- [Bonds](docs/bonds.md) -- individual bonds and how they are priced
+- [Commands](docs/commands.md) -- every command and option
+- [JSON output](docs/json.md) -- `--json` for `show`, `detail` and `feed`
+- [Dashboard](docs/dashboard.md) -- columns, shortcuts and screens
+- [Backtesting](docs/backtesting.md) -- simulate the portfolio's history
+- [Importing from Interactive Brokers](docs/import/interactive-brokers.md)
+- [Running with Docker](docs/docker.md)
+- [Logging](docs/logging.md) -- where the log file is and how to make it
+  verbose
 
 ---
 
