@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import yfinance as yf
 
+from stonks_cli.quote import finite
 from stonks_cli.yf_session import yf_session
 
 logger = logging.getLogger(__name__)
@@ -18,19 +19,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
-
-def _finite(value) -> float | None:
-    """Convert *value* to float, returning None for None/NaN/inf."""
-    if value is None:
-        return None
-    try:
-        f = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f):
-        return None
-    return f
 
 
 def _period_to_month(period: str) -> str:
@@ -49,13 +37,13 @@ def _period_to_month(period: str) -> str:
 
 
 def _fmt_price(v) -> str:
-    f = _finite(v)
+    f = finite(v)
     return f"{f:.2f}" if f is not None else "N/A"
 
 
 def _fmt_bid_ask(price, size) -> str:
-    p = _finite(price)
-    s = _finite(size)
+    p = finite(price)
+    s = finite(size)
     if p is None:
         return "N/A"
     size_str = f" x {int(s)}" if s is not None else ""
@@ -63,20 +51,20 @@ def _fmt_bid_ask(price, size) -> str:
 
 
 def _fmt_range(low, high) -> str:
-    lo = _finite(low)
-    hi = _finite(high)
+    lo = finite(low)
+    hi = finite(high)
     if lo is None or hi is None:
         return "N/A"
     return f"{lo:.2f} - {hi:.2f}"
 
 
 def _fmt_int(v) -> str:
-    f = _finite(v)
+    f = finite(v)
     return f"{int(f):,}" if f is not None else "N/A"
 
 
 def _fmt_large(v) -> str:
-    f = _finite(v)
+    f = finite(v)
     if f is None:
         return "N/A"
     af = abs(f)
@@ -90,26 +78,26 @@ def _fmt_large(v) -> str:
 
 
 def _fmt_dec(v, places: int = 2) -> str:
-    f = _finite(v)
+    f = finite(v)
     return f"{f:.{places}f}" if f is not None else "N/A"
 
 
 def _fmt_pct(v) -> str:
-    f = _finite(v)
+    f = finite(v)
     return f"{f * 100:.2f}%" if f is not None else "N/A"
 
 
 def _fmt_date(ts) -> str:
     """Format a Unix timestamp as a local date like ``Apr 30, 2025``."""
-    f = _finite(ts)
+    f = finite(ts)
     if f is None:
         return "N/A"
     return datetime.fromtimestamp(int(f)).strftime("%b %d, %Y")
 
 
 def _fmt_dividend(rate, yld) -> str:
-    r = _finite(rate)
-    y = _finite(yld)
+    r = finite(rate)
+    y = finite(yld)
     if r is None or y is None:
         return "N/A"
     return f"{r:.2f} ({y * 100:.2f}%)"
@@ -129,7 +117,7 @@ class DetailRow(NamedTuple):
 
 def _earnings_ts(start, plain) -> float | None:
     """Return the earnings start date when Yahoo has one, else the plain date."""
-    return _finite(start) or _finite(plain)
+    return finite(start) or finite(plain)
 
 
 def _fmt_earnings(start, plain) -> str:
@@ -185,7 +173,7 @@ FINANCIAL_ROWS = (
 
 def _raw_values(info: Mapping, rows: tuple[DetailRow, ...]) -> dict[str, float | None]:
     """Return the finite value of every key *rows* show, None when missing."""
-    return {key: _finite(info.get(key)) for row in rows for key in row.keys}
+    return {key: finite(info.get(key)) for row in rows for key in row.keys}
 
 
 def format_rows(
@@ -204,7 +192,7 @@ def _cell(df, row, column: str) -> float | None:
 
     Yahoo leaves out a column when no row has a value for it.
     """
-    return _finite(df.loc[row, column]) if column in df.columns else None
+    return finite(df.loc[row, column]) if column in df.columns else None
 
 
 def _fiscal_quarter(ts) -> str:
@@ -237,9 +225,8 @@ def _trailing_return(hist) -> float | None:
             return None
         first = float(closes.iloc[0])
         last = float(closes.iloc[-1])
-        # ``isfinite`` (rather than just ``isnan``) also rejects ``±inf``
-        # so a stray infinite close doesn't render as ``- inf%`` -- matches
-        # the convention already used by ``_finite`` above.
+        # ``isfinite`` (rather than just ``isnan``) also rejects ``inf``
+        # so a stray infinite close doesn't render as ``- inf%``.
         if first == 0 or not math.isfinite(first) or not math.isfinite(last):
             return None
         return (last - first) / first * 100
@@ -353,7 +340,7 @@ class StockDetailFetcher:
                 if h is not None and not h.empty:
                     fmt = "%H:%M" if interval else "%Y-%m-%d"
                     # Filter out NaN/inf values that would crash plotext
-                    h_finite = h[h["Close"].apply(_finite).notna()]
+                    h_finite = h[h["Close"].apply(finite).notna()]
                     if not h_finite.empty:
                         result[label] = (
                             h_finite.index.strftime(fmt).tolist(),
@@ -399,7 +386,7 @@ class StockDetailFetcher:
         try:
             ee = t.earnings_estimate
             if ee is not None and not ee.empty and "0q" in ee.index:
-                next_eps_estimate = _finite(ee.loc["0q", "avg"])
+                next_eps_estimate = finite(ee.loc["0q", "avg"])
         except Exception as exc:  # noqa: BLE001
             logger.warning("Cannot fetch EPS estimate for %s: %s", symbol, exc)
 
@@ -427,12 +414,12 @@ class StockDetailFetcher:
                 for col in cols:
                     rev_quarters.append(_fiscal_quarter(col))
                     rev = (
-                        _finite(qinc.loc["Total Revenue", col])
+                        finite(qinc.loc["Total Revenue", col])
                         if "Total Revenue" in qinc.index
                         else None
                     )
                     earn = (
-                        _finite(qinc.loc["Net Income", col])
+                        finite(qinc.loc["Net Income", col])
                         if "Net Income" in qinc.index
                         else None
                     )
@@ -451,7 +438,7 @@ class StockDetailFetcher:
             apt = t.analyst_price_targets
             if isinstance(apt, dict):
                 for k in ("current", "low", "mean", "median", "high"):
-                    v = _finite(apt.get(k))
+                    v = finite(apt.get(k))
                     if v is not None:
                         price_targets[k] = v
         except Exception as exc:  # noqa: BLE001
@@ -476,7 +463,7 @@ class StockDetailFetcher:
             logger.warning("Cannot fetch recommendations for %s: %s", symbol, exc)
 
         recommendation_key = str(info.get("recommendationKey", "N/A"))
-        num_analysts = int(_finite(info.get("numberOfAnalystOpinions")) or 0)
+        num_analysts = int(finite(info.get("numberOfAnalystOpinions")) or 0)
         return price_targets, recommendations, recommendation_key, num_analysts
 
     @staticmethod

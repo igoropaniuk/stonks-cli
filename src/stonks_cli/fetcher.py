@@ -1,7 +1,6 @@
 """Market data fetching via yfinance."""
 
 import logging
-import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -11,6 +10,7 @@ import yfinance as yf
 from stonks_cli.crypto_fetcher import CryptoFetcher as CryptoFetcher  # noqa: F401
 from stonks_cli.exchanges import ExchangeSession, is_crypto_symbol
 from stonks_cli.market_session import Session
+from stonks_cli.quote import valid_price
 from stonks_cli.stock_detail import StockDetail  # re-export for backward compat
 from stonks_cli.yf_session import yf_session
 
@@ -78,14 +78,6 @@ def _yf_last_prices(
     return _last_close_per_symbol(close, normalized)
 
 
-def _usable_price(value: object) -> float | None:
-    try:
-        price = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return price if math.isfinite(price) and price > 0 else None
-
-
 def yf_last_close(symbol: str) -> float | None:
     """Return the latest price of *symbol* from a one-symbol request.
 
@@ -109,15 +101,15 @@ def yf_last_close(symbol: str) -> float | None:
         else pd.Series(dtype=float)
     )
     if not closes.empty:
-        latest = _usable_price(closes.iloc[-1])
+        latest = valid_price(closes.iloc[-1])
         if latest is not None:
             return latest
     # get_history_metadata() reuses the metadata of the request above.
-    quote = _usable_price(ticker.get_history_metadata().get("regularMarketPrice"))
+    quote = valid_price(ticker.get_history_metadata().get("regularMarketPrice"))
     if quote is not None:
         return quote
     for value in reversed(closes.dropna().tolist()):
-        older = _usable_price(value)
+        older = valid_price(value)
         if older is not None:
             return older
     return None
@@ -505,13 +497,9 @@ class PriceFetcher:
             _last_close_per_symbol(close, all_syms) if close is not None else {}
         )
 
-        # Forex rates are always strictly positive in reality; checking
-        # ``> 0`` also drops the NaN values yfinance sometimes returns for
-        # unavailable symbols (NaN comparisons all evaluate False) without
-        # an explicit ``math.isnan`` guard.
+        # Forex rates are always strictly positive in reality.
         def positive(sym: str) -> float | None:
-            value = downloaded.get(sym)
-            return value if value is not None and value > 0 else None
+            return valid_price(downloaded.get(sym))
 
         usd_to_base: float | None = None
         if base != "USD":
