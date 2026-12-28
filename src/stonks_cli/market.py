@@ -7,7 +7,6 @@ from stonks_cli.bond_fetcher import BondPriceFetcher
 from stonks_cli.bonds import BondInfo
 from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.fetcher import PriceFetcher
-from stonks_cli.market_session import Session
 from stonks_cli.models import Portfolio
 from stonks_cli.quote import NO_QUOTE, Quote
 from stonks_cli.quote_sources import (
@@ -27,34 +26,6 @@ class MarketSnapshot:
     quotes: dict[str, Quote] = field(default_factory=dict)
     # Keyed by base currency, then by position currency.
     forex_rates: dict[str, dict[str, float]] = field(default_factory=dict)
-
-    @classmethod
-    def from_maps(
-        cls,
-        prices: dict[str, float] | None = None,
-        sessions: dict[str, str] | None = None,
-        prev_closes: dict[str, float] | None = None,
-        exchange_codes: dict[str, str] | None = None,
-        forex_rates: dict[str, dict[str, float]] | None = None,
-    ) -> "MarketSnapshot":
-        """Build a snapshot from per-field maps keyed by symbol."""
-        prices = prices or {}
-        sessions = sessions or {}
-        prev_closes = prev_closes or {}
-        exchange_codes = exchange_codes or {}
-        symbols = (
-            prices.keys() | sessions.keys() | prev_closes.keys() | exchange_codes.keys()
-        )
-        quotes = {
-            sym: Quote(
-                price=prices.get(sym),
-                prev_close=prev_closes.get(sym),
-                session=sessions.get(sym, Session.REGULAR),
-                exchange=exchange_codes.get(sym),
-            )
-            for sym in symbols
-        }
-        return cls(quotes=quotes, forex_rates=forex_rates or {})
 
     def quote(self, symbol: str) -> Quote:
         """Return the quote for *symbol*, or an empty one."""

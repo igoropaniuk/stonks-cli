@@ -18,6 +18,7 @@ from stonks_cli.chart import (
     _format_date_labels,
     _nice_yticks,
 )
+from tests.helpers import make_app
 
 
 def _recent_cursor_date(days_ago: int = 30) -> str:
@@ -961,7 +962,7 @@ def _make_app_for_chart() -> PortfolioApp:
     from stonks_cli.models import Portfolio, Position
 
     portfolio = Portfolio(positions=[Position("AAPL", 10, 150.0)])
-    return PortfolioApp(
+    return make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0},
         forex_rates={"USD": {"USD": 1.0}},

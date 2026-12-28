@@ -78,10 +78,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
     def __init__(
         self,
         portfolios: list[Portfolio],
-        prices: dict[str, float] | None = None,
-        forex_rates: dict[str, dict[str, float]] | None = None,
-        sessions: dict[str, str] | None = None,
-        prev_closes: dict[str, float] | None = None,
+        snapshot: MarketSnapshot | None = None,
         refresh_interval: float = DEFAULT_REFRESH_INTERVAL,
         stores: list[PortfolioStore] | None = None,
         read_only: bool = False,
@@ -89,12 +86,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         super().__init__()
         self.portfolios = portfolios
         self.read_only = read_only
-        self._snap = MarketSnapshot.from_maps(
-            prices=prices,
-            forex_rates=forex_rates,
-            sessions=sessions,
-            prev_closes=prev_closes,
-        )
+        self._snap = snapshot or MarketSnapshot()
         self.refresh_interval = refresh_interval
         self.stores = stores or []
         self._refresh_lock = threading.Lock()

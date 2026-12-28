@@ -16,6 +16,7 @@ from stonks_cli.dto import EquityResult
 from stonks_cli.forms import EquityFormScreen
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import Portfolio, Position
+from tests.helpers import make_app
 
 SETTLE = date(2026, 10, 15)
 TERMS = BondInfo(maturity=date(2031, 9, 30), coupon=5.0, cusip="91282CRN3")
@@ -258,7 +259,7 @@ async def test_edit_form_prefills_bond_terms() -> None:
 
 
 def _bond_app(portfolio: Portfolio) -> PortfolioApp:
-    app = PortfolioApp(portfolios=[portfolio])
+    app = make_app(portfolios=[portfolio])
     app._snap = MarketSnapshot(
         quotes={SYMBOL: QUOTE}, forex_rates={"USD": {"USD": 1.0}}
     )
@@ -333,5 +334,5 @@ async def test_edit_bond_keeps_and_updates_terms() -> None:
 
 def test_news_symbols_exclude_bonds() -> None:
     portfolio = Portfolio(positions=[_bond_position(), Position("AAPL", 1, 100.0)])
-    app = PortfolioApp(portfolios=[portfolio])
+    app = make_app(portfolios=[portfolio])
     assert app._collect_symbols() == ["AAPL"]

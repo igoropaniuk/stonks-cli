@@ -24,13 +24,14 @@ from stonks_cli.portfolio_table import (
     total_pnl_pct,
     total_row_cells,
 )
+from tests.helpers import snapshot_from_maps
 
 PORTFOLIO = Portfolio(
     positions=[Position("AAPL", 10, 150.0), Position("DEAD", 2, 5.0)],
     watchlist=[WatchlistItem("TSLA"), WatchlistItem("GONE")],
     cash=[CashPosition("EUR", 1000.0), CashPosition("JPY", 5000.0)],
 )
-SNAP = MarketSnapshot.from_maps(
+SNAP = snapshot_from_maps(
     prices={"AAPL": 160.0, "TSLA": 240.0},
     prev_closes={"AAPL": 150.0, "TSLA": 250.0},
     sessions={"TSLA": "post"},
@@ -98,7 +99,7 @@ class TestRowCells:
             ],
             cash=[CashPosition("EUR", 1000.0)],
         )
-        snap = MarketSnapshot.from_maps(
+        snap = snapshot_from_maps(
             prices={"AAPL": 160.0, "SAP.DE": 120.0},
             forex_rates={"USD": {"USD": 1.0, "EUR": 1.1}},
         )
@@ -122,7 +123,7 @@ class TestRowCells:
         portfolio = Portfolio(
             positions=[Position("AAPL", 10, 150.0), Position("BAD", 1, 1.0)]
         )
-        snap = MarketSnapshot.from_maps(
+        snap = snapshot_from_maps(
             prices={"AAPL": 160.0, "BAD": float("inf")},
             forex_rates={"USD": {"USD": 1.0}},
         )

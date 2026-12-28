@@ -15,6 +15,7 @@ from stonks_cli.history import (
 )
 from stonks_cli.history_screen import PortfolioHistoryScreen
 from stonks_cli.models import Portfolio, Position
+from tests.helpers import make_app
 
 USD_RATES = {"USD": {"USD": 1.0}}
 
@@ -23,7 +24,7 @@ def _app() -> PortfolioApp:
     portfolio = Portfolio(
         name="Main", positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)]
     )
-    return PortfolioApp(
+    return make_app(
         portfolios=[portfolio], prices={"AAPL": 160.0}, forex_rates=USD_RATES
     )
 
