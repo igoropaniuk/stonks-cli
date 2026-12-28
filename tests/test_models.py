@@ -12,12 +12,10 @@ from stonks_cli.models import (
     Position,
     WatchlistItem,
     combined_portfolio_total,
-    daily_change_abs,
-    daily_change_pct,
     portfolio_total,
     portfolio_totals,
 )
-from stonks_cli.quote import Quote
+from stonks_cli.quote import Quote, daily_change_abs, daily_change_pct
 
 
 def _quotes(
