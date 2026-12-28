@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The log no longer grows by megabytes a day. stonks-cli stopped using
+  yfinance's deprecated `fast_info`, whose warning was logged on every
+  fetch; repeats of the same yfinance error or library warning are logged
+  only at `DEBUG`; and failed news requests are logged as one line instead
+  of a full traceback.
 - The EPS table in the detail view no longer stops after the first quarter
   when Yahoo leaves a column, such as the EPS difference, out of the
   earnings history.
