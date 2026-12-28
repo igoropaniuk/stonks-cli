@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from platformdirs import user_log_dir
@@ -44,6 +45,44 @@ def _cleanup_stale_log_files() -> None:
             logging.getLogger("stonks_cli").warning(
                 "Failed to remove stale log file %s", path
             )
+
+
+class _RepeatsToDebug(logging.Filter):
+    """Keep the first copy of each message; demote repeats to DEBUG.
+
+    yfinance logs the same "possibly delisted" error for a symbol on every
+    refresh, and its deprecation warnings repeat on every call (pandas and
+    yfinance keep resetting the warnings registry).  One copy explains the
+    problem; thousands only grow the log.  Repeats stay visible with
+    ``--log-level DEBUG``.
+
+    Remembers the :attr:`_MAX_SEEN` most recently seen messages, evicting
+    the least recently seen, so a message repeated on every refresh stays
+    demoted however many one-off messages come between.
+    """
+
+    _MAX_SEEN = 1024
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._seen: OrderedDict[tuple[int, str], None] = OrderedDict()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        key = (record.levelno, record.getMessage())
+        if key in self._seen:
+            self._seen.move_to_end(key)
+            record.levelno = logging.DEBUG
+            record.levelname = logging.getLevelName(logging.DEBUG)
+        else:
+            self._seen[key] = None
+            if len(self._seen) > self._MAX_SEEN:
+                self._seen.popitem(last=False)
+        return True
+
+
+def _demote_repeats(logger: logging.Logger) -> None:
+    if not any(isinstance(f, _RepeatsToDebug) for f in logger.filters):
+        logger.addFilter(_RepeatsToDebug())
 
 
 def setup_logging(level: int = logging.WARNING) -> None:
@@ -102,6 +141,7 @@ def setup_logging(level: int = logging.WARNING) -> None:
         yf_logger.setLevel(logging.WARNING)
         yf_logger.propagate = False
         yf_logger.addHandler(fh)
+        _demote_repeats(yf_logger)
         # Deprecation warnings raised inside pandas and yfinance would
         # otherwise print hundreds of lines under every CLI command.  Keep
         # them in the log file; they are for maintainers, not users.
@@ -109,6 +149,7 @@ def setup_logging(level: int = logging.WARNING) -> None:
         warnings_logger = logging.getLogger("py.warnings")
         warnings_logger.propagate = False
         warnings_logger.addHandler(fh)
+        _demote_repeats(warnings_logger)
     except OSError:
         logger.warning(
             "Failed to set up file logging to %s; continuing with console only.",

@@ -245,3 +245,104 @@ def test_python_warnings_go_to_the_log_file_only(tmp_path, monkeypatch, capsys):
     assert "inplace is deprecated" in log_file.read_text()
     assert "inplace is deprecated" not in capsys.readouterr().err
     assert warn_logger.propagate is False
+
+
+@pytest.fixture
+def _clean_library_loggers():
+    """Give each test fresh yfinance/py.warnings loggers (handlers, filters)."""
+    saved = {}
+    for name in ("yfinance", "py.warnings"):
+        lg = logging.getLogger(name)
+        saved[name] = (lg.handlers[:], lg.filters[:], lg.level, lg.propagate)
+        lg.handlers.clear()
+        lg.filters.clear()
+    yield
+    for name, (handlers, filters, level, propagate) in saved.items():
+        lg = logging.getLogger(name)
+        lg.handlers, lg.filters = handlers, filters
+        lg.setLevel(level)
+        lg.propagate = propagate
+
+
+def _setup_into(tmp_path, monkeypatch, level):
+    import stonks_cli.log as log_module
+
+    log_file = tmp_path / "stonks.log"
+    monkeypatch.setattr(log_module, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(log_module, "LOG_FILE", log_file)
+    setup_logging(level=level)
+    return log_file
+
+
+def _flush_all():
+    for name in ("stonks_cli", "yfinance", "py.warnings"):
+        for h in logging.getLogger(name).handlers:
+            h.flush()
+
+
+@pytest.mark.usefixtures("_clean_library_loggers")
+def test_repeated_yfinance_errors_logged_once(tmp_path, monkeypatch):
+    """yfinance logged the same "possibly delisted" error for UAHEUR=X on
+    every refresh, thousands of times a day."""
+    log_file = _setup_into(tmp_path, monkeypatch, logging.WARNING)
+    yf_logger = logging.getLogger("yfinance")
+    for _ in range(5):
+        yf_logger.error("$UAHEUR=X: possibly delisted")
+    yf_logger.error("$XYZ: possibly delisted")
+    _flush_all()
+    text = log_file.read_text()
+    assert text.count("UAHEUR=X") == 1
+    assert text.count("$XYZ") == 1
+
+
+@pytest.mark.usefixtures("_clean_library_loggers")
+def test_repeated_yfinance_errors_kept_at_debug(tmp_path, monkeypatch):
+    log_file = _setup_into(tmp_path, monkeypatch, logging.DEBUG)
+    yf_logger = logging.getLogger("yfinance")
+    for _ in range(3):
+        yf_logger.error("$UAHEUR=X: possibly delisted")
+    _flush_all()
+    lines = [ln for ln in log_file.read_text().splitlines() if "UAHEUR" in ln]
+    assert [ln.split()[1] for ln in lines] == ["ERROR", "DEBUG", "DEBUG"]
+
+
+@pytest.mark.usefixtures("_clean_library_loggers")
+def test_repeated_python_warnings_logged_once(tmp_path, monkeypatch):
+    """yfinance's fast_info deprecation warning was logged on every call
+    because pandas and yfinance keep resetting the warnings registry."""
+    import warnings
+
+    log_file = _setup_into(tmp_path, monkeypatch, logging.WARNING)
+    for _ in range(4):
+        warnings.showwarning("fast_info is deprecated", DeprecationWarning, "q.py", 52)
+    warnings.showwarning("other", DeprecationWarning, "q.py", 60)
+    _flush_all()
+    text = log_file.read_text()
+    assert text.count("fast_info is deprecated") == 1
+    assert text.count("other") == 1
+
+
+@pytest.mark.usefixtures("_clean_library_loggers")
+def test_frequent_repeat_stays_demoted_when_cache_fills(tmp_path, monkeypatch):
+    """Clearing the whole cache when it filled let an error seen on every
+    refresh back in at ERROR after enough one-off messages."""
+    import stonks_cli.log as log_module
+
+    monkeypatch.setattr(log_module._RepeatsToDebug, "_MAX_SEEN", 3)
+    log_file = _setup_into(tmp_path, monkeypatch, logging.WARNING)
+    yf_logger = logging.getLogger("yfinance")
+    for i in range(10):
+        yf_logger.error("$UAHEUR=X: possibly delisted")
+        yf_logger.error("one-off %d", i)
+    _flush_all()
+    text = log_file.read_text()
+    assert text.count("UAHEUR=X") == 1
+    assert text.count("one-off") == 10
+
+
+@pytest.mark.usefixtures("_clean_library_loggers")
+def test_setup_does_not_stack_repeat_filters(tmp_path, monkeypatch):
+    _setup_into(tmp_path, monkeypatch, logging.WARNING)
+    logging.getLogger("stonks_cli").handlers.clear()
+    _setup_into(tmp_path, monkeypatch, logging.WARNING)
+    assert len(logging.getLogger("yfinance").filters) == 1
