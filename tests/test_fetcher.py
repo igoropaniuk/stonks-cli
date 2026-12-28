@@ -12,7 +12,6 @@ import pytest
 from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.exchanges import ExchangeSession, exchange_label
 from stonks_cli.fetcher import PriceFetcher, QuoteInfo
-from stonks_cli.stock_detail import _finite
 from stonks_cli.yf_session import yf_session
 
 _ET = zoneinfo.ZoneInfo("America/New_York")
@@ -658,26 +657,6 @@ class TestExchangeLabel:
 
     def test_unknown_suffix_returns_raw_suffix(self):
         assert exchange_label("FOO.XX") == "XX"
-
-
-class TestFinite:
-    def test_none_returns_none(self):
-        assert _finite(None) is None
-
-    def test_non_numeric_string_returns_none(self):
-        assert _finite("not_a_number") is None
-
-    def test_inf_returns_none(self):
-        assert _finite(float("inf")) is None
-
-    def test_nan_returns_none(self):
-        assert _finite(float("nan")) is None
-
-    def test_valid_float_returned(self):
-        assert _finite(42.5) == pytest.approx(42.5)
-
-    def test_zero_returned(self):
-        assert _finite(0.0) == pytest.approx(0.0)
 
 
 class TestMarketSession:

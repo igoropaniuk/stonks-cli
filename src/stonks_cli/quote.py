@@ -4,10 +4,37 @@ Kept apart from :mod:`stonks_cli.market` so price sources such as the bond
 fetcher can subclass :class:`Quote` without importing the whole pipeline.
 """
 
+import math
 from dataclasses import dataclass
 
 from stonks_cli.market_session import Session
 from stonks_cli.models import daily_change_abs, daily_change_pct
+
+
+def finite(value: object) -> float | None:
+    """Return *value* as a float, or None for None, NaN, infinity and non-numbers.
+
+    The one check for numbers from a data source (Yahoo, CoinGecko,
+    Treasury): a missing value must read as missing, never as ``nan`` or
+    ``inf`` on screen.
+    """
+    if value is None:
+        return None
+    try:
+        f = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def valid_price(value: object) -> float | None:
+    """Return *value* as a price, or None unless it is finite and above zero.
+
+    A zero price is a missing quote, not a free asset: Yahoo and CoinGecko
+    both report missing data that way at times.
+    """
+    f = finite(value)
+    return f if f is not None and f > 0 else None
 
 
 @dataclass(frozen=True)
