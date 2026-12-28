@@ -3,6 +3,10 @@
 Run `stonks` (or `stonks dashboard`) to open the dashboard. Prices refresh
 every 60 seconds; `stonks dashboard --refresh 30` changes that.
 
+`stonks dashboard --read-only` opens it for viewing only: `a`, `e` and `r`
+are left out and the portfolio files are never written. Everything else
+(details, charts, backtest, news, logs) works as usual.
+
 - [Columns](#columns)
 - [Session labels](#session-labels)
 - [Keyboard shortcuts](#keyboard-shortcuts)

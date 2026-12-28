@@ -78,6 +78,9 @@ stonks dashboard
 # Refresh prices every 30 seconds instead
 stonks dashboard --refresh 30
 
+# View only: no adding, editing or removing
+stonks dashboard --read-only
+
 # Open two portfolios side by side
 stonks -p personal -p work
 ```

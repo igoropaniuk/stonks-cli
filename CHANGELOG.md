@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `stonks dashboard --read-only` opens the dashboard for viewing only:
+  adding, editing and removing are disabled and the portfolio files are
+  never written.
 - Python 3.15 support.
 - Wide view in the dashboard: press `c` to add Base Value (market value in
   the base currency), P&L % and Weight columns; `stonks show --wide` prints

@@ -1008,6 +1008,106 @@ async def test_save_no_store_does_not_raise() -> None:
         app._save(0)  # must not raise
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_only", [False, True])
+async def test_read_only_disables_the_edit_keys(
+    portfolio: Portfolio, read_only: bool
+) -> None:
+    from textual.widgets._footer import FooterKey
+
+    app = PortfolioApp(
+        portfolios=[portfolio],
+        prices={"AAPL": 160.0, "NVDA": 90.0},
+        forex_rates=USD_RATES,
+        read_only=read_only,
+    )
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        footer = {key.action for key in app.query(FooterKey)}
+        for key, action in (("a", "add"), ("e", "edit"), ("r", "remove")):
+            assert (action in footer) is not read_only
+            await pilot.press(key)
+            await pilot.pause()
+            # A form or confirmation opens only when editing is allowed.
+            assert (len(app.screen_stack) > 1) is not read_only
+            if len(app.screen_stack) > 1:
+                app.pop_screen()
+                await pilot.pause()
+        # Viewing still works.
+        assert {"financials", "chart", "toggle_news", "toggle_columns"} <= footer
+
+
+@pytest.mark.asyncio
+async def test_read_only_save_leaves_the_file_alone() -> None:
+    p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
+    mock_store = MagicMock()
+    app = PortfolioApp(
+        portfolios=[p],
+        prices={},
+        forex_rates=USD_RATES,
+        stores=[mock_store],
+        read_only=True,
+    )
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app._save(0) is False
+        await pilot.pause()
+        mock_store.save.assert_not_called()
+        assert "Read-only" in str(app.query_one("#error", Static).render())
+
+
+@pytest.mark.asyncio
+async def test_read_only_callbacks_leave_the_portfolio_alone(
+    portfolio: Portfolio,
+) -> None:
+    """A path past the disabled keys changes neither the file nor the view."""
+    from stonks_cli.portfolio_table import RowKind
+
+    store = MagicMock()
+    app = PortfolioApp(
+        portfolios=[portfolio],
+        prices={"AAPL": 160.0, "NVDA": 90.0},
+        forex_rates=USD_RATES,
+        stores=[store],
+        read_only=True,
+    )
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        add = MagicMock()
+        aapl = portfolio.get_position("AAPL")
+        assert aapl is not None
+        with (
+            patch.object(app_actions, "remove_selected_item") as remove,
+            patch.object(app_actions, "edit_position") as edit_position,
+            patch.object(app_actions, "edit_cash") as edit_cash,
+            patch.object(app_actions, "edit_watch") as edit_watch,
+        ):
+            app._handle_remove_confirmation(
+                portfolio, 0, RowKind.POSITION, "AAPL", True
+            )
+            app._handle_add(0, add, MagicMock())
+            app._handle_edit_position(portfolio, 0, aapl, MagicMock())
+            app._handle_edit_cash(portfolio, 0, MagicMock(), MagicMock())
+            app._handle_edit_watch(portfolio, 0, MagicMock(), MagicMock())
+        await pilot.pause()
+
+        for mutation in (remove, add, edit_position, edit_cash, edit_watch):
+            mutation.assert_not_called()
+        store.save.assert_not_called()
+        assert app.query_one(DataTable).row_count == 3  # AAPL, NVDA, TOTAL
+        assert "Read-only" in str(app.query_one("#error", Static).render())
+
+
+@pytest.mark.asyncio
+async def test_read_only_empty_portfolio_hint() -> None:
+    app = PortfolioApp(
+        portfolios=[Portfolio()], prices={}, forex_rates=USD_RATES, read_only=True
+    )
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert str(app.query_one("#status", Static).render()) == "No positions yet."
+
+
 # ------------------------------------------------------------------
 # Modal screen tests
 # ------------------------------------------------------------------

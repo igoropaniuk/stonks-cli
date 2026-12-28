@@ -210,8 +210,13 @@ def remove(ctx: click.Context, symbol: str, quantity: float) -> None:
     type=float,
     help="Price refresh interval in seconds.",
 )
+@click.option(
+    "--read-only",
+    is_flag=True,
+    help="View only: disable adding, editing and removing holdings.",
+)
 @click.pass_context
-def dashboard(ctx: click.Context, refresh: float) -> None:
+def dashboard(ctx: click.Context, refresh: float, read_only: bool) -> None:
     """Display the current portfolio with live prices and P&L."""
     stores: list[PortfolioStore] = ctx.obj["stores"]
     portfolios = _load_portfolios(stores)
@@ -221,6 +226,7 @@ def dashboard(ctx: click.Context, refresh: float) -> None:
         forex_rates={},
         refresh_interval=refresh,
         stores=stores,
+        read_only=read_only,
     ).run()
 
 

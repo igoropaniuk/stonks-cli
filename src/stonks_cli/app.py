@@ -84,9 +84,11 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         prev_closes: dict[str, float] | None = None,
         refresh_interval: float = DEFAULT_REFRESH_INTERVAL,
         stores: list[PortfolioStore] | None = None,
+        read_only: bool = False,
     ) -> None:
         super().__init__()
         self.portfolios = portfolios
+        self.read_only = read_only
         self._snap = MarketSnapshot.from_maps(
             prices=prices,
             forex_rates=forex_rates,
@@ -233,7 +235,9 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
             )
             if all_empty:
                 status.update(
-                    "No positions yet.  Press 'a' to add your first position."
+                    "No positions yet."
+                    if self.read_only
+                    else "No positions yet.  Press 'a' to add your first position."
                 )
             elif not self._snap.has_prices:
                 status.update("Obtaining market data...")
