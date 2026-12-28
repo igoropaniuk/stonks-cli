@@ -1013,8 +1013,6 @@ async def test_save_no_store_does_not_raise() -> None:
 async def test_read_only_disables_the_edit_keys(
     portfolio: Portfolio, read_only: bool
 ) -> None:
-    from textual.widgets._footer import FooterKey
-
     app = PortfolioApp(
         portfolios=[portfolio],
         prices={"AAPL": 160.0, "NVDA": 90.0},
@@ -1023,7 +1021,9 @@ async def test_read_only_disables_the_edit_keys(
     )
     async with app.run_test() as pilot:
         await pilot.pause()
-        footer = {key.action for key in app.query(FooterKey)}
+        # The bindings the footer draws.  Reading the footer's own widgets
+        # raced its first redraw and found none on slower CI runners.
+        footer = {b.binding.action for b in app.screen.active_bindings.values()}
         for key, action in (("a", "add"), ("e", "edit"), ("r", "remove")):
             assert (action in footer) is not read_only
             await pilot.press(key)
