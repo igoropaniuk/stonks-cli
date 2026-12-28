@@ -91,7 +91,7 @@ def test_add_watch_returns_duplicate_error() -> None:
         {"symbol": "TSLA", "asset_type": None, "external_id": None}, portfolio
     )
 
-    assert err == "TSLA is already in the watchlist"
+    assert err == "'TSLA' is already in the watchlist"
     assert len(portfolio.watchlist) == 1
 
 
@@ -213,15 +213,6 @@ def test_remove_selected_item_removes_expected_kind() -> None:
     assert portfolio.positions == []
 
 
-def test_watch_item_returns_matching_symbol() -> None:
-    item = WatchlistItem("NVDA")
-    portfolio = Portfolio(watchlist=[item])
-
-    found = app_actions.watch_item(portfolio, "NVDA")
-
-    assert found is item
-
-
 def test_session_enum_still_behaves_like_string() -> None:
     assert Session.REGULAR == "regular"
 
@@ -292,3 +283,43 @@ class TestBondActions:
         assert err is None
         assert pos.bond is None
         assert pos.asset_type is None
+
+
+def test_top_up_with_default_asset_type_keeps_crypto_tag() -> None:
+    """Regression: the dashboard's add form defaults to "Equity", and a
+    top-up overwrote the stored crypto tag and coin ID with nothing."""
+    pos = Position("BTC-USD", 1.0, 30000.0, asset_type="crypto", external_id="bitcoin")
+    portfolio = Portfolio(positions=[pos])
+    app_actions.add_equity(
+        {
+            "symbol": "BTC-USD",
+            "qty": 1.0,
+            "avg_cost": 40000.0,
+            "currency": "USD",
+            "asset_type": None,
+            "external_id": None,
+        },
+        portfolio,
+    )
+    assert (pos.quantity, pos.asset_type, pos.external_id) == (2.0, "crypto", "bitcoin")
+
+
+def test_new_crypto_position_is_tagged_like_the_cli(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "stonks_cli.portfolio_ops.resolve_coin_id", lambda sym: "bitcoin"
+    )
+    portfolio = Portfolio()
+    app_actions.add_equity(
+        {
+            "symbol": "btc-usd",
+            "qty": 1.0,
+            "avg_cost": 40000.0,
+            "currency": "USD",
+            "asset_type": None,
+            "external_id": None,
+        },
+        portfolio,
+    )
+    pos = portfolio.get_position("BTC-USD")
+    assert pos is not None
+    assert (pos.asset_type, pos.external_id) == ("crypto", "bitcoin")

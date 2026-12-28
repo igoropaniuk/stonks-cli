@@ -58,6 +58,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `stonks add --currency " "` no longer writes an empty currency that
+  stops the portfolio file from loading, and `--asset-type Crypto` is
+  stored lowercased, so the coin is priced through CoinGecko.
+- Topping up a position from the dashboard no longer clears its crypto
+  tag and coin ID; a new crypto position added there is tagged and gets
+  its coin ID like one added with `stonks add`.
+- `stonks watchlist add BTC-USD` tags the symbol as crypto, like
+  `stonks add`.
 - Crypto prices no longer open a new CoinGecko connection pool on every
   refresh; one is shared for the whole session.
 - A zero price from Yahoo or CoinGecko now counts as missing instead of

@@ -269,23 +269,55 @@ class Portfolio:
         symbol = _key(symbol)
         return next((p for p in self.positions if p.symbol == symbol), None)
 
-    def add_position(self, symbol: str, quantity: int | float, avg_cost: float) -> None:
-        """Add shares to the portfolio.
+    def add_position(
+        self,
+        symbol: str,
+        quantity: int | float,
+        avg_cost: float,
+        *,
+        currency: str | None = None,
+        asset_type: str | None = None,
+        external_id: str | None = None,
+        bond: BondInfo | None = None,
+    ) -> Position:
+        """Add *quantity* bought at *avg_cost* and return the position.
 
-        If the symbol is already held, quantity is increased and avg_cost is
-        recalculated as a weighted average.  Otherwise a new position is created.
+        A symbol already held is topped up: its quantity grows and its
+        average cost becomes the weighted average.  Its currency stays,
+        and an asset type, ID or bond terms replace the stored ones only
+        when given, so a top-up never clears them.  Otherwise a new
+        position is created from all the arguments.
+
+        Raises:
+            ValueError: If any value fails the :class:`Position` checks.
         """
-        existing = self.get_position(symbol)
-        if existing is not None:
-            total_qty = existing.quantity + quantity
-            existing.avg_cost = (
-                existing.quantity * existing.avg_cost + quantity * avg_cost
-            ) / total_qty
-            existing.quantity = total_qty
-        else:
-            self.positions.append(
-                Position(symbol=symbol, quantity=quantity, avg_cost=avg_cost)
+        # Builds (and so validates) the new lot even for a top-up.
+        lot = Position(
+            symbol=symbol,
+            quantity=quantity,
+            avg_cost=avg_cost,
+            currency=currency or "USD",
+            asset_type=asset_type,
+            external_id=external_id,
+            bond=bond,
+        )
+        existing = self.get_position(lot.symbol)
+        if existing is None:
+            self.positions.append(lot)
+            return lot
+        total_qty = existing.quantity + lot.quantity
+        _assign(
+            existing,
+            quantity=total_qty,
+            avg_cost=(
+                existing.quantity * existing.avg_cost + lot.quantity * lot.avg_cost
             )
+            / total_qty,
+            asset_type=lot.asset_type if asset_type else existing.asset_type,
+            external_id=external_id or existing.external_id,
+            bond=bond or existing.bond,
+        )
+        return existing
 
     def all_items(self) -> list["Position | WatchlistItem"]:
         """Return all positions and watchlist items as a flat list."""
