@@ -287,6 +287,14 @@ class TestPortfolio:
         p.add_cash("eur", 100.0)
         assert p.get_cash("EUR") is not None
 
+    def test_add_cash_with_padding_tops_up_existing_currency(self):
+        p = Portfolio()
+        p.add_cash("USD", 100.0)
+        p.add_cash(" usd ", 10.0)
+        assert [(c.currency, c.amount) for c in p.cash] == [("USD", 110.0)]
+        p.remove_cash(" USD ", 110.0)
+        assert p.cash == []
+
     def test_get_cash_missing_returns_none(self):
         assert Portfolio().get_cash("USD") is None
 
@@ -351,6 +359,19 @@ class TestPortfolio:
         with pytest.raises(ValueError, match="already in the watchlist"):
             p.add_watch("tsla")
         assert len(p.watchlist) == 1
+
+    def test_padded_symbols_find_existing_entries(self):
+        p = Portfolio(watchlist=[WatchlistItem("AAPL")])
+        with pytest.raises(ValueError, match="'AAPL' is already in the watchlist"):
+            p.add_watch(" AAPL ")
+        assert p.get_watch(" aapl ") is p.watchlist[0]
+        p.add_position("MSFT", 1, 10.0)
+        p.add_position(" msft ", 1, 20.0)
+        assert [(x.symbol, x.quantity) for x in p.positions] == [("MSFT", 2)]
+        assert p.get_position(" MSFT ") is p.positions[0]
+        p.remove_position(" msft ", 2)
+        p.remove_watch(" aapl ")
+        assert p.positions == [] and p.watchlist == []
 
     def test_add_watch_empty_symbol_raises(self):
         with pytest.raises(ValueError, match="Symbol cannot be empty"):
@@ -662,3 +683,28 @@ class TestBondPosition:
             Portfolio(positions=[pos]), _quotes({pos.symbol: 100.0}), {"USD": 1.0}
         )
         assert total == pytest.approx(pos.market_value(100.0))
+
+
+class TestSharedValidation:
+    def test_failed_update_leaves_position_unchanged(self):
+        pos = Position(symbol="AAPL", quantity=1, avg_cost=10.0)
+        with pytest.raises(ValueError, match="Quantity must be positive"):
+            pos.update("MSFT", 0, 20.0, "EUR")
+        assert (pos.symbol, pos.quantity, pos.currency) == ("AAPL", 1, "USD")
+
+    @pytest.mark.parametrize("symbol", ["", "  "])
+    def test_blank_symbol_rejected(self, symbol):
+        with pytest.raises(ValueError, match="Symbol cannot be empty"):
+            WatchlistItem(symbol=symbol)
+
+    def test_codes_are_stripped_and_uppercased(self):
+        cash = CashPosition(currency=" eur ", amount=5.0)
+        assert cash.currency == "EUR"
+
+    @pytest.mark.parametrize(("raw", "expected"), [(" Crypto ", "crypto"), ("", None)])
+    def test_asset_type_normalised(self, raw, expected):
+        assert Position("X", 1, 1.0, asset_type=raw).asset_type == expected
+
+    def test_portfolio_label(self):
+        assert Portfolio(name="Main").label(0) == "Main"
+        assert Portfolio().label(2) == "Portfolio 3"

@@ -136,7 +136,7 @@ class PortfolioActionsMixin(_AppBase):
     def _pname(self, idx: int) -> str:
         """Return a display name for portfolio *idx*."""
         p = self.portfolios[idx]
-        return p.name or f"Portfolio {idx + 1}"
+        return p.label(idx)
 
     def _refuse_edit(self) -> bool:
         """Return True, with an error shown, when edits are not allowed.

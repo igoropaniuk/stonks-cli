@@ -101,7 +101,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         else:
             with VerticalScroll():
                 for i, portfolio in enumerate(self.portfolios):
-                    label = portfolio.name or f"Portfolio {i + 1}"
+                    label = portfolio.label(i)
                     yield Label(label, id=f"header-{i}", classes="portfolio-header")
                     yield PortfolioTableWidget(
                         widget_id=f"pf-{i}",

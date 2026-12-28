@@ -1,16 +1,45 @@
 """Domain models for the stonks portfolio tracker."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from stonks_cli import asset_types
 from stonks_cli.bonds import BondInfo, accrued_interest, clean_value
 
 if TYPE_CHECKING:
     from stonks_cli.quote import Quote
 
-BOND_ASSET_TYPE = "bond"
+BOND_ASSET_TYPE = asset_types.BOND
+
+
+def _key(value: str) -> str:
+    """Return *value* as symbols and currencies are stored and looked up."""
+    return value.strip().upper()
+
+
+def _code(value: str | None, what: str) -> str:
+    """Return *value* as :func:`_key` does; raise if it is blank."""
+    if not value or not value.strip():
+        raise ValueError(f"{what} cannot be empty")
+    return _key(value)
+
+
+def _positive(value: float, what: str) -> None:
+    if value <= 0:
+        raise ValueError(f"{what} must be positive")
+
+
+def _assign(target: Any, **changes: Any) -> None:
+    """Validate *changes* by building a new instance, then copy it over.
+
+    Runs the same ``__post_init__`` checks as construction, and leaves
+    *target* untouched when they fail.
+    """
+    new = replace(target, **changes)
+    for f in fields(target):
+        setattr(target, f.name, getattr(new, f.name))
 
 
 def _fmt_qty(qty: int | float) -> str:
@@ -31,20 +60,12 @@ class CashPosition:
     amount: float
 
     def __post_init__(self) -> None:
-        if not self.currency:
-            raise ValueError("Currency cannot be empty")
-        if self.amount <= 0:
-            raise ValueError("Amount must be positive")
-        self.currency = self.currency.upper()
+        self.currency = _code(self.currency, "Currency")
+        _positive(self.amount, "Amount")
 
     def update(self, currency: str, amount: float) -> None:
-        """Update all fields with the same normalisation as __post_init__."""
-        if not currency:
-            raise ValueError("Currency cannot be empty")
-        if amount <= 0:
-            raise ValueError("Amount must be positive")
-        self.currency = currency.upper()
-        self.amount = amount
+        """Update all fields with the same checks as construction."""
+        _assign(self, currency=currency, amount=amount)
 
 
 @dataclass
@@ -70,18 +91,11 @@ class Position:
     bond: BondInfo | None = None
 
     def __post_init__(self) -> None:
-        if not self.symbol:
-            raise ValueError("Symbol cannot be empty")
-        if self.quantity <= 0:
-            raise ValueError("Quantity must be positive")
-        if self.avg_cost <= 0:
-            raise ValueError("Average cost must be positive")
-        if not self.currency or not self.currency.strip():
-            raise ValueError("Currency cannot be empty")
-        self.symbol = self.symbol.upper()
-        self.currency = self.currency.strip().upper()
-        if self.asset_type is not None:
-            self.asset_type = self.asset_type.lower()
+        self.symbol = _code(self.symbol, "Symbol")
+        _positive(self.quantity, "Quantity")
+        _positive(self.avg_cost, "Average cost")
+        self.currency = _code(self.currency, "Currency")
+        self.asset_type = asset_types.normalize(self.asset_type)
         if self.bond is not None:
             self.asset_type = BOND_ASSET_TYPE
 
@@ -95,24 +109,17 @@ class Position:
         external_id: str | None = None,
         bond: BondInfo | None = None,
     ) -> None:
-        """Update all fields with the same normalisation as __post_init__."""
-        if not symbol:
-            raise ValueError("Symbol cannot be empty")
-        if quantity <= 0:
-            raise ValueError("Quantity must be positive")
-        if avg_cost <= 0:
-            raise ValueError("Average cost must be positive")
-        if not currency or not currency.strip():
-            raise ValueError("Currency cannot be empty")
-        self.symbol = symbol.upper()
-        self.quantity = quantity
-        self.avg_cost = avg_cost
-        self.currency = currency.strip().upper()
-        self.asset_type = asset_type.lower() if asset_type is not None else None
-        self.external_id = external_id
-        self.bond = bond
-        if bond is not None:
-            self.asset_type = BOND_ASSET_TYPE
+        """Update all fields with the same checks as construction."""
+        _assign(
+            self,
+            symbol=symbol,
+            quantity=quantity,
+            avg_cost=avg_cost,
+            currency=currency,
+            asset_type=asset_type,
+            external_id=external_id,
+            bond=bond,
+        )
 
     @property
     def is_bond(self) -> bool:
@@ -173,11 +180,8 @@ class WatchlistItem:
     external_id: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.symbol:
-            raise ValueError("Symbol cannot be empty")
-        self.symbol = self.symbol.upper()
-        if self.asset_type is not None:
-            self.asset_type = self.asset_type.lower()
+        self.symbol = _code(self.symbol, "Symbol")
+        self.asset_type = asset_types.normalize(self.asset_type)
 
     def update(
         self,
@@ -185,12 +189,8 @@ class WatchlistItem:
         asset_type: str | None = None,
         external_id: str | None = None,
     ) -> None:
-        """Update all fields with the same normalisation as __post_init__."""
-        if not symbol:
-            raise ValueError("Symbol cannot be empty")
-        self.symbol = symbol.upper()
-        self.asset_type = asset_type.lower() if asset_type is not None else None
-        self.external_id = external_id
+        """Update all fields with the same checks as construction."""
+        _assign(self, symbol=symbol, asset_type=asset_type, external_id=external_id)
 
 
 @dataclass
@@ -211,7 +211,7 @@ class Portfolio:
     name: str | None = None
 
     def __post_init__(self) -> None:
-        self.base_currency = self.base_currency.upper()
+        self.base_currency = _code(self.base_currency, "Base currency")
         symbols = [p.symbol for p in self.positions]
         if len(symbols) != len(set(symbols)):
             raise ValueError("Duplicate symbols in portfolio")
@@ -222,9 +222,13 @@ class Portfolio:
         if len(currencies) != len(set(currencies)):
             raise ValueError("Duplicate currencies in cash positions")
 
+    def label(self, index: int) -> str:
+        """Return the portfolio's name, or "Portfolio N" for the *index*-th."""
+        return self.name or f"Portfolio {index + 1}"
+
     def get_cash(self, currency: str) -> CashPosition | None:
         """Return the cash position for *currency*, or None if not held."""
-        currency = currency.upper()
+        currency = _key(currency)
         return next((c for c in self.cash if c.currency == currency), None)
 
     def add_cash(self, currency: str, amount: float) -> None:
@@ -249,7 +253,7 @@ class Portfolio:
         """
         existing = self.get_cash(currency)
         if existing is None:
-            raise ValueError(f"No {currency.upper()} cash position in portfolio")
+            raise ValueError(f"No {_key(currency)} cash position in portfolio")
         if amount > existing.amount:
             raise ValueError(
                 f"Cannot remove {amount:.2f} {existing.currency}: "
@@ -262,7 +266,7 @@ class Portfolio:
 
     def get_position(self, symbol: str) -> Position | None:
         """Return the position for *symbol*, or None if not held."""
-        symbol = symbol.upper()
+        symbol = _key(symbol)
         return next((p for p in self.positions if p.symbol == symbol), None)
 
     def add_position(self, symbol: str, quantity: int | float, avg_cost: float) -> None:
@@ -289,7 +293,7 @@ class Portfolio:
 
     def get_watch(self, symbol: str) -> WatchlistItem | None:
         """Return the watchlist item for *symbol*, or None if not watched."""
-        symbol = symbol.upper()
+        symbol = _key(symbol)
         return next((w for w in self.watchlist if w.symbol == symbol), None)
 
     def add_watch(
@@ -304,7 +308,7 @@ class Portfolio:
             ValueError: If the symbol is empty or already on the watchlist.
         """
         if self.get_watch(symbol) is not None:
-            raise ValueError(f"'{symbol.upper()}' is already in the watchlist")
+            raise ValueError(f"'{_key(symbol)}' is already in the watchlist")
         item = WatchlistItem(
             symbol=symbol, asset_type=asset_type, external_id=external_id
         )
@@ -319,7 +323,7 @@ class Portfolio:
         """
         existing = self.get_watch(symbol)
         if existing is None:
-            raise ValueError(f"'{symbol.upper()}' is not in the watchlist")
+            raise ValueError(f"'{_key(symbol)}' is not in the watchlist")
         self.watchlist.remove(existing)
 
     def set_base_currency(self, currency: str) -> None:
@@ -352,7 +356,7 @@ class Portfolio:
         """
         existing = self.get_position(symbol)
         if existing is None:
-            raise ValueError(f"Position '{symbol.upper()}' not found in portfolio")
+            raise ValueError(f"Position '{_key(symbol)}' not found in portfolio")
         if quantity > existing.quantity:
             raise ValueError(
                 f"Cannot remove {_fmt_qty(quantity)} shares of {existing.symbol}: "

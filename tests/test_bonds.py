@@ -168,3 +168,21 @@ class TestPriceYield:
     def test_years_to_maturity(self):
         assert years_to_maturity(UST_2031, SETTLE) == pytest.approx(4.96, abs=0.01)
         assert years_to_maturity(UST_2031, date(2032, 1, 1)) == 0.0
+
+
+class TestNormalizeCusip:
+    def test_valid_cusip_uppercased(self):
+        from stonks_cli.bonds import normalize_cusip
+
+        assert normalize_cusip(" 91282cgx7 ") == "91282CGX7"
+
+    def test_blank_is_none(self):
+        from stonks_cli.bonds import normalize_cusip
+
+        assert normalize_cusip("  ") is None
+
+    def test_invalid_raises(self):
+        from stonks_cli.bonds import normalize_cusip
+
+        with pytest.raises(ValueError, match="Invalid CUSIP"):
+            normalize_cusip("123")
