@@ -8,12 +8,10 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import yfinance as yf
-
+from stonks_cli import yahoo
 from stonks_cli.dto import BacktestConfig
 from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio
-from stonks_cli.yf_session import yf_session
 
 logger = logging.getLogger(__name__)
 
@@ -112,13 +110,7 @@ def _fetch_and_validate(
     end_date = f"{end_year}-12-31"
     all_symbols = list(dict.fromkeys(symbols + [benchmark]))
     logger.info("Fetching history for %s (%s to %s)", all_symbols, start_date, end_date)
-    data = yf.download(
-        all_symbols,
-        start=start_date,
-        end=end_date,
-        progress=False,
-        session=yf_session(),
-    )
+    data = yahoo.download(all_symbols, start=start_date, end=end_date)
 
     if data.empty:
         raise ValueError("No historical data available for the given date range")

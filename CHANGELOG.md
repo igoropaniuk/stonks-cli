@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The candle chart no longer shows `Bid: 0.00` and a spread equal to the
+  ask when Yahoo reports no bid, as it does outside market hours.
 - The log no longer grows by megabytes a day. stonks-cli stopped using
   yfinance's deprecated `fast_info`, whose warning was logged on every
   fetch; repeats of the same yfinance error or library warning are logged

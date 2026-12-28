@@ -130,7 +130,7 @@ class TestFormatDateLabels:
 class TestFetchCandles:
     @pytest.fixture(autouse=True)
     def _mock_yf(self):
-        with patch("stonks_cli.chart.yf.Ticker") as mock_cls:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_cls:
             self.mock_ticker = MagicMock()
             mock_cls.return_value = self.mock_ticker
             yield
@@ -190,7 +190,7 @@ class TestFetchCandles:
 
 class TestFetchBidAsk:
     def setup_method(self):
-        patcher = patch("stonks_cli.chart.yf.Ticker")
+        patcher = patch("stonks_cli.yahoo.yf.Ticker")
         self.mock_yf = patcher.start()
         self.mock_ticker = MagicMock()
         self.mock_yf.return_value = self.mock_ticker
@@ -201,6 +201,13 @@ class TestFetchBidAsk:
         bid, ask = _fetch_bid_ask("AAPL")
         assert bid == 101.5
         assert ask == 102.5
+
+    @pytest.mark.parametrize("bad", [0, 0.0, float("nan"), None, "n/a"])
+    def test_unusable_bid_or_ask_is_none(self, bad):
+        # Regression: Yahoo reports bid 0 outside market hours, which showed
+        # as "Bid: 0.00" with a spread equal to the ask.
+        self.mock_ticker.info = {"bid": bad, "ask": 102.5}
+        assert _fetch_bid_ask("AAPL") == (None, 102.5)
 
     def test_returns_none_on_exception(self):
         type(self.mock_ticker).info = property(
@@ -714,7 +721,7 @@ class TestDrawCandles:
 class TestFetchCandlesWithDateRange:
     @pytest.fixture(autouse=True)
     def _mock_yf(self):
-        with patch("stonks_cli.chart.yf.Ticker") as mock_cls:
+        with patch("stonks_cli.yahoo.yf.Ticker") as mock_cls:
             self.mock_ticker = MagicMock()
             mock_cls.return_value = self.mock_ticker
             yield

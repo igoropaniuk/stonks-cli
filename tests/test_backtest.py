@@ -187,13 +187,13 @@ class TestRunBacktest:
         with pytest.raises(ValueError, match="no equity positions"):
             run_backtest(portfolio, _default_config())
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_empty_data_raises(self, mock_download):
         mock_download.return_value = pd.DataFrame()
         with pytest.raises(ValueError, match="No historical data"):
             run_backtest(_one_stock_portfolio(), _default_config())
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_symbol_missing_from_start_year_raises(self, mock_download):
         """ETF introduced in 2021 should fail when backtest starts in 2020."""
         dates_late = (
@@ -213,7 +213,7 @@ class TestRunBacktest:
         with pytest.raises(ValueError, match="Quotes are not available.*AAPL.*2021"):
             run_backtest(_one_stock_portfolio(), _default_config())
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_all_symbols_present_from_start_passes(self, mock_download):
         """When all symbols have data from start year, no error is raised."""
         n = len(_DATES_3Y)
@@ -226,7 +226,7 @@ class TestRunBacktest:
         result = run_backtest(_one_stock_portfolio(), _default_config())
         assert len(result.dates) > 0
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_benchmark_missing_from_start_year_raises(self, mock_download):
         """Benchmark that doesn't cover start year should also fail."""
         dates_late = (
@@ -245,7 +245,7 @@ class TestRunBacktest:
         with pytest.raises(ValueError, match="Quotes are not available.*SPY.*2021"):
             run_backtest(_one_stock_portfolio(), _default_config())
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skip_unavailable_symbol(self, mock_download):
         """With skip_unavailable, missing positions are excluded."""
         dates_late = (
@@ -269,7 +269,7 @@ class TestRunBacktest:
         assert len(result.dates) > 0
         assert result.portfolio_values[0] == pytest.approx(10000, rel=0.01)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skip_unavailable_benchmark_still_raises(self, mock_download):
         """Even with skip_unavailable, missing benchmark raises."""
         dates_late = (
@@ -289,7 +289,7 @@ class TestRunBacktest:
         with pytest.raises(ValueError, match="Quotes are not available.*SPY"):
             run_backtest(_one_stock_portfolio(), config)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_skip_unavailable_all_missing_raises(self, mock_download):
         """If all positions are unavailable, raise even with skip."""
         n_full = len(_DATES_3Y)
@@ -305,7 +305,7 @@ class TestRunBacktest:
         with pytest.raises(ValueError, match="No positions with available data"):
             run_backtest(_one_stock_portfolio(), config)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_flat_prices_no_growth(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -322,7 +322,7 @@ class TestRunBacktest:
         assert result.portfolio_values[-1] == pytest.approx(10000, rel=0.01)
         assert result.portfolio_cagr == pytest.approx(0.0, abs=0.1)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_growing_prices_positive_cagr(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -338,7 +338,7 @@ class TestRunBacktest:
         assert result.portfolio_cagr > 0
         assert result.portfolio_final > result.portfolio_values[0]
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_benchmark_tracked(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -354,7 +354,7 @@ class TestRunBacktest:
         assert result.benchmark_final > result.benchmark_values[0]
         assert result.benchmark_cagr > 0
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_annual_returns_populated(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -371,7 +371,7 @@ class TestRunBacktest:
         assert len(result.annual_portfolio_returns) == len(result.annual_years)
         assert len(result.annual_benchmark_returns) == len(result.annual_years)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_max_drawdown_computed(self, mock_download):
         n = len(_DATES_3Y)
         # Price drops then recovers
@@ -385,7 +385,7 @@ class TestRunBacktest:
         result = run_backtest(_one_stock_portfolio(), _default_config())
         assert result.portfolio_max_drawdown < 0
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_cashflows_increase_value(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -407,7 +407,7 @@ class TestRunBacktest:
         assert result_yes.portfolio_final > result_no.portfolio_final
         assert result_yes.total_contributions > result_no.total_contributions
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_rebalance_annual(self, mock_download):
         n = len(_DATES_3Y)
         # AAPL doubles, GOOG stays flat -> annual rebalance shifts weight
@@ -432,7 +432,7 @@ class TestRunBacktest:
             result_yes.portfolio_final, rel=0.001
         )
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_rebalance_monthly(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -456,7 +456,7 @@ class TestRunBacktest:
             result_monthly.portfolio_final, rel=0.001
         )
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_two_stock_weights(self, mock_download):
         """Portfolio weights are derived from cost basis."""
         n = len(_DATES_3Y)
@@ -474,7 +474,7 @@ class TestRunBacktest:
         # With flat prices, value should stay at start_amount
         assert result.portfolio_final == pytest.approx(10000, rel=0.01)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_summary_stats_populated(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -494,7 +494,7 @@ class TestRunBacktest:
         assert isinstance(result.portfolio_sharpe, float)
         assert isinstance(result.benchmark_sharpe, float)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_dates_match_values_length(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -510,7 +510,7 @@ class TestRunBacktest:
         assert len(result.dates) == len(result.portfolio_values)
         assert len(result.dates) == len(result.benchmark_values)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_total_contributions_with_cashflows(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -527,7 +527,7 @@ class TestRunBacktest:
         # start_amount + cashflows for 2021 and 2022
         assert result.total_contributions == pytest.approx(12000)
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_single_symbol_equals_benchmark(self, mock_download):
         """Portfolio with single symbol == benchmark hits single-col path."""
         portfolio = Portfolio(positions=[Position("SPY", 10, 400.0)])
@@ -542,7 +542,7 @@ class TestRunBacktest:
         result = run_backtest(portfolio, config)
         assert len(result.dates) > 0
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_portfolio_initial_value_zero_yields_zero_annual_returns(
         self, mock_download
     ):
@@ -557,7 +557,7 @@ class TestRunBacktest:
         # Portfolio starts at 0 value so the first annual return must be 0.0
         assert result.annual_portfolio_returns[0] == 0.0
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_benchmark_initial_price_zero_yields_zero_bench_returns(
         self, mock_download
     ):
@@ -606,7 +606,7 @@ class TestBondsExcluded:
         with pytest.raises(ValueError, match="no equity positions"):
             run_backtest(Portfolio(positions=[self.BOND]), _default_config())
 
-    @patch("stonks_cli.backtest.yf.download")
+    @patch("stonks_cli.yahoo.yf.download")
     def test_bonds_reported_as_skipped(self, mock_download):
         n = len(_DATES_3Y)
         df = _make_prices(
@@ -617,5 +617,5 @@ class TestBondsExcluded:
         portfolio = Portfolio(positions=[Position("AAPL", 10, 150.0), self.BOND])
         result = run_backtest(portfolio, _default_config())
         assert result.skipped_symbols == ["UST5.0SEP31"]
-        requested = mock_download.call_args.args[0]
+        requested = mock_download.call_args.kwargs["tickers"]
         assert "UST5.0SEP31" not in requested
