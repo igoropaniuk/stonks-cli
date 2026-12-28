@@ -176,7 +176,14 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         practice every modern desktop browser opens external invocations
         in a new tab anyway, so the parameter is kept for API symmetry
         with Textual's signature.
+
+        In a browser session (``stonks serve``) Textual's own ``open_url``
+        sends the link to the user's browser; launching a handler here
+        would open it on the server instead.
         """
+        if self.is_web:
+            super().open_url(url, new_tab=new_tab)
+            return
         if sys.platform == "darwin":
             launcher: list[str] | None = ["open", url]
         elif sys.platform.startswith("win"):

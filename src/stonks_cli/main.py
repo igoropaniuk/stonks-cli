@@ -15,6 +15,7 @@ from stonks_cli.log import setup_logging
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio
 from stonks_cli.serialize import show_data, to_json
+from stonks_cli.serve import DEFAULT_HOST, DEFAULT_PORT, dashboard_command, is_loopback
 from stonks_cli.show import format_show_table
 from stonks_cli.storage import (
     PORTFOLIO_CONFIG_DIR,
@@ -104,6 +105,7 @@ def main(ctx: click.Context, portfolio: tuple[str, ...], log_level: str) -> None
             PortfolioStore(path=PortfolioStore.resolve_path(p)) for p in portfolio
         ]
     ctx.obj["stores"] = stores
+    ctx.obj["log_level"] = log_level.upper()
     if ctx.invoked_subcommand is None:
         ctx.invoke(dashboard)
 
@@ -251,6 +253,83 @@ def demo(refresh: float) -> None:
         refresh_interval=refresh,
         stores=[store],
     ).run()
+
+
+@main.command()
+@click.option(
+    "--host",
+    default=DEFAULT_HOST,
+    show_default=True,
+    help="Address to listen on; anything but loopback exposes the dashboard.",
+)
+@click.option("--port", default=DEFAULT_PORT, show_default=True, type=int)
+@click.option(
+    "--public-url",
+    default=None,
+    help="URL the browser uses to reach the server, e.g. behind a reverse proxy.",
+)
+@click.option(
+    "--refresh",
+    default=DEFAULT_REFRESH_INTERVAL,
+    show_default=True,
+    type=float,
+    help="Price refresh interval in seconds.",
+)
+@click.option(
+    "--allow-edits",
+    is_flag=True,
+    help="Let browser users add, edit and remove holdings (read-only otherwise).",
+)
+@click.pass_context
+def serve(
+    ctx: click.Context,
+    host: str,
+    port: int,
+    public_url: str | None,
+    refresh: float,
+    allow_edits: bool,
+) -> None:
+    """Serve the dashboard in a web browser (needs the 'serve' extra).
+
+    There is no authentication: put a reverse proxy with basic auth and TLS
+    in front before listening beyond this machine.
+    """
+    try:
+        from textual_serve.server import Server
+    except ImportError as exc:
+        raise click.ClickException(
+            "stonks serve needs textual-serve: "
+            "pipx install 'stonks-cli[serve]' (or pip install 'stonks-cli[serve]')"
+        ) from exc
+    stores: list[PortfolioStore] = ctx.obj["stores"]
+    # Fail here, in the terminal, rather than in every browser tab.
+    try:
+        _load_portfolios(stores)
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not is_loopback(host):
+        click.echo(
+            f"Warning: listening on {host} without authentication; anyone who "
+            "can reach it sees your portfolio. Use a reverse proxy with auth.",
+            err=True,
+        )
+    command = dashboard_command(
+        [store.path for store in stores],
+        refresh,
+        read_only=not allow_edits,
+        log_level=ctx.obj["log_level"],
+    )
+    server = Server(
+        command, host=host, port=port, title="Stonks", public_url=public_url
+    )
+    try:
+        server.serve()
+    except OSError as exc:
+        # Most often the port is taken; a traceback would bury that.
+        raise click.ClickException(
+            f"cannot listen on {host}:{port}: {exc.strerror or exc}. "
+            "Pick another --port or --host."
+        ) from exc
 
 
 @main.command("add-cash")

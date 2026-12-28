@@ -21,6 +21,7 @@ Commands:
   set         Change portfolio settings (subcommands: name, base-currency).
   show        Print a snapshot of portfolio positions with current prices to stdout.
   dashboard   Display the current portfolio with live prices and P&L.
+  serve       Serve the dashboard in a web browser (needs the 'serve' extra).
   list        List all portfolios in ~/.config/stonks/.
   demo        Launch the TUI with a sample portfolio (your portfolio is untouched).
   feed        Print the latest news headlines for a symbol to stdout.
@@ -84,6 +85,9 @@ stonks dashboard --read-only
 # Open two portfolios side by side
 stonks -p personal -p work
 ```
+
+`stonks serve` shows the same dashboard in a web browser; see
+[Serving in a browser](serve.md).
 
 ## Add a position
 
