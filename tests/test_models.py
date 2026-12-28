@@ -472,6 +472,7 @@ class TestPortfolioTotals:
         prev = {"AAPL": 190.0, "NVDA": 92.0}
         t = portfolio_totals(p, _quotes(prices, prev), {"USD": 1.0})
         assert t.cost == pytest.approx(1500.0 + 500.0 + 500.0)
+        assert t.position_cost == pytest.approx(1500.0 + 500.0)
         assert t.daily_chg == pytest.approx(10 * 10.0 + 5 * -2.0)
         assert t.mkt_value == pytest.approx(2000.0 + 450.0 + 500.0)
         assert t.pnl == pytest.approx(500.0 - 50.0)
@@ -481,6 +482,7 @@ class TestPortfolioTotals:
         p = Portfolio(positions=[Position("ASML", 10, 700.0, currency="EUR")])
         t = portfolio_totals(p, _quotes({"ASML": 800.0}, {"ASML": 780.0}), {"EUR": 1.1})
         assert t.cost == pytest.approx(7000.0 * 1.1)
+        assert t.position_cost == pytest.approx(7000.0 * 1.1)
         assert t.daily_chg == pytest.approx(200.0 * 1.1)
         assert t.mkt_value == pytest.approx(8000.0 * 1.1)
         assert t.pnl == pytest.approx(1000.0 * 1.1)
@@ -513,6 +515,7 @@ class TestPortfolioTotals:
         p = Portfolio(positions=[Position("ASML", 10, 700.0, currency="EUR")])
         t = portfolio_totals(p, _quotes({"ASML": 800.0}, {"ASML": 780.0}), {})
         assert (t.cost, t.daily_chg, t.mkt_value, t.pnl) == (None, None, None, None)
+        assert t.position_cost is None
 
     def test_missing_cash_rate_clears_cost(self):
         p = Portfolio(

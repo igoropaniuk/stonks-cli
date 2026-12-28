@@ -281,8 +281,13 @@ _JSON_OPTION = click.option(
 
 @main.command()
 @_JSON_OPTION
+@click.option(
+    "--wide",
+    is_flag=True,
+    help="Add the Base Value, P&L % and Weight columns.",
+)
 @click.pass_context
-def show(ctx: click.Context, as_json: bool) -> None:
+def show(ctx: click.Context, as_json: bool, wide: bool) -> None:
     """Print a snapshot of portfolio positions with current prices to stdout."""
     stores: list[PortfolioStore] = ctx.obj["stores"]
     portfolios = _load_portfolios(stores)
@@ -304,7 +309,7 @@ def show(ctx: click.Context, as_json: bool) -> None:
             label = portfolio.name or f"Portfolio {i + 1}"
             click.echo(f"\n{label} ({portfolio.base_currency})")
             click.echo("=" * len(f"{label} ({portfolio.base_currency})"))
-        table = format_show_table(portfolio, snap)
+        table = format_show_table(portfolio, snap, wide=wide)
         click.echo(table)
         if i < len(portfolios) - 1:
             click.echo()

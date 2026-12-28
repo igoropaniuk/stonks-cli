@@ -21,6 +21,7 @@ from stonks_cli.portfolio_table import (
     row_cells,
     to_tui_rows,
     total_chg_pct,
+    total_pnl_pct,
     total_row_cells,
 )
 
@@ -53,17 +54,23 @@ class TestRowCells:
             "+10.00",
             "+6.67%",
             "1,600.00",
+            "1,600.00",
             "+100.00",
+            "+6.67%",
+            # DEAD has no price, so the portfolio total and weights are unknown.
+            "N/A",
         )
 
     def test_unpriced_position_shows_na(self):
         cells = _cells()["DEAD"]
-        assert cells[4:] == ("N/A", "--", "--", "N/A", "N/A")
+        assert cells[4:] == ("N/A", "--", "--", "N/A", "N/A", "N/A", "N/A", "N/A")
 
     def test_watchlist_shows_dash_for_unused_columns(self):
         cells = _cells()["TSLA"]
-        assert cells[2:] == ("--", "--", "240.00 AH", "-10.00", "-4.00%", "--", "--")
-        assert _cells()["GONE"][4:] == ("N/A", "--", "--", "--", "--")
+        assert cells[2:] == (
+            ("--", "--", "240.00 AH", "-10.00", "-4.00%") + ("--",) * 5
+        )
+        assert _cells()["GONE"][4:] == ("N/A",) + ("--",) * 7
 
     def test_cash(self):
         cells = _cells()
@@ -76,9 +83,53 @@ class TestRowCells:
             "--",
             "--",
             "1,100.00",
+            "1,100.00",
             "--",
+            "--",
+            "N/A",
         )
-        assert cells["JPY"][4:] == ("N/A", "--", "--", "N/A", "--")
+        assert cells["JPY"][4:] == ("N/A", "--", "--", "N/A", "N/A", "--", "--", "N/A")
+
+    def test_base_value_and_weight(self):
+        portfolio = Portfolio(
+            positions=[
+                Position("AAPL", 10, 150.0),
+                Position("SAP.DE", 5, 100.0, "EUR"),
+            ],
+            cash=[CashPosition("EUR", 1000.0)],
+        )
+        snap = MarketSnapshot.from_maps(
+            prices={"AAPL": 160.0, "SAP.DE": 120.0},
+            forex_rates={"USD": {"USD": 1.0, "EUR": 1.1}},
+        )
+        rows = {rd.symbol: rd for rd in build_row_data(portfolio, snap)}
+        # Total: 1600 + 600 * 1.1 + 1000 * 1.1 = 3360
+        assert rows["SAP.DE"].mkt_value == 600.0
+        assert rows["SAP.DE"].base_value == pytest.approx(660.0)
+        assert rows["SAP.DE"].pnl_pct == pytest.approx(20.0)
+        assert rows["AAPL"].weight == pytest.approx(1600 / 3360 * 100)
+        assert rows["SAP.DE"].weight == pytest.approx(660 / 3360 * 100)
+        assert rows["EUR"].weight == pytest.approx(1100 / 3360 * 100)
+        assert sum(rd.weight for rd in rows.values()) == pytest.approx(100.0)
+        assert row_cells(rows["SAP.DE"])[8:] == (
+            "660.00",
+            "+100.00",
+            "+20.00%",
+            "19.64%",
+        )
+
+    def test_no_weights_when_the_total_is_not_finite(self):
+        portfolio = Portfolio(
+            positions=[Position("AAPL", 10, 150.0), Position("BAD", 1, 1.0)]
+        )
+        snap = MarketSnapshot.from_maps(
+            prices={"AAPL": 160.0, "BAD": float("inf")},
+            forex_rates={"USD": {"USD": 1.0}},
+        )
+        rows = {rd.symbol: rd for rd in build_row_data(portfolio, snap)}
+        assert rows["AAPL"].weight is None
+        assert rows["BAD"].weight is None
+        assert row_cells(rows["AAPL"])[-1] == "N/A"
 
     def test_tui_cells_have_the_same_text(self):
         rows = build_row_data(PORTFOLIO, SNAP)
@@ -142,7 +193,8 @@ class TestTuiStyles:
         cells = self._tui()["AAPL"]
         assert cells[5].style == "green"
         assert cells[6].style == "green"
-        assert cells[8].style == "bold green"
+        assert cells[9].style == "bold green"
+        assert cells[10].style == "bold green"
 
     def test_price_text_comes_from_row_cells(self, monkeypatch):
         # The TUI styles the shared text instead of formatting the price again.
@@ -164,7 +216,13 @@ class TestTuiStyles:
 
 
 def _totals(**kwargs) -> PortfolioTotals:
-    args = {"cost": 900.0, "daily_chg": 10.0, "mkt_value": 1010.0, "pnl": 110.0}
+    args = {
+        "cost": 900.0,
+        "daily_chg": 10.0,
+        "mkt_value": 1010.0,
+        "pnl": 110.0,
+        "position_cost": 550.0,
+    }
     return PortfolioTotals(**{**args, **kwargs})
 
 
@@ -188,8 +246,8 @@ class TestTotalChgPct:
 
 
 class TestTotalRowCells:
-    def _cells(self, totals: PortfolioTotals) -> dict[str, str]:
-        cells = total_row_cells(totals, "EUR")
+    def _cells(self, totals: PortfolioTotals, wide: bool = False) -> dict[str, str]:
+        cells = total_row_cells(totals, "EUR", wide)
         return {col: str(cell) for col, cell in zip(TABLE_COLUMNS, cells)}
 
     def test_values(self):
@@ -203,8 +261,17 @@ class TestTotalRowCells:
             "Daily Chg": "+10.00",
             "Daily Chg %": "+1.00%",
             "Mkt Value": "1,010.00",
+            "Base Value": "1,010.00",
             "Unrealized P&L": "+110.00",
+            "P&L %": "+20.00%",
+            "Weight": "--",
         }
+
+    def test_wide_view_shows_the_total_only_under_base_value(self):
+        # Mkt Value holds each position's own currency: it does not add up.
+        cells = self._cells(_totals(), wide=True)
+        assert cells["Mkt Value"] == "--"
+        assert cells["Base Value"] == "1,010.00"
 
     def test_unknown_totals_show_dash(self):
         cells = self._cells(
@@ -212,3 +279,15 @@ class TestTotalRowCells:
         )
         for col in TABLE_COLUMNS[2:]:
             assert cells[col] == "--", col
+
+
+class TestTotalPnlPct:
+    def test_relative_to_position_cost(self):
+        assert total_pnl_pct(_totals()) == pytest.approx(110.0 / 550.0 * 100)
+
+    def test_none_without_pnl(self):
+        assert total_pnl_pct(_totals(pnl=None)) is None
+
+    def test_none_without_position_cost(self):
+        assert total_pnl_pct(_totals(position_cost=None)) is None
+        assert total_pnl_pct(_totals(position_cost=0.0)) is None

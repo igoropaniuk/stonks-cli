@@ -45,12 +45,16 @@ stonks show
 
 # With a specific portfolio
 stonks -p work show
+
+# Add the Base Value, P&L % and Weight columns
+stonks show --wide
 ```
 
 The output has the same columns and cell text as the dashboard (Instrument,
 Exchange, Qty, Avg Cost, Last Price, Daily Chg, Daily Chg %, Mkt Value,
-Unrealized P&L) plus the TOTAL row. Columns that do not apply to a row, such
-as Qty on a watchlist row, show `--`.
+Unrealized P&L) plus the TOTAL row; `--wide` adds the columns of the
+dashboard's wide view (Base Value, P&L %, Weight). Columns that do not
+apply to a row, such as Qty on a watchlist row, show `--`.
 Session badges (PRE/AH/CLS) are appended to the last price when applicable.
 If a price cannot be fetched, `N/A` is shown instead.
 

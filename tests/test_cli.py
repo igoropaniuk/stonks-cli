@@ -794,6 +794,24 @@ class TestShow:
         assert pf["totals"]["unrealized_pnl"] == 2500.0
 
     @patch("stonks_cli.main.build_market_snapshot")
+    def test_wide_output_adds_columns(self, mock_fetch, runner, portfolio_file):
+        invoke(runner, portfolio_file, "add", "AAPL", "100", "150.0")
+        mock_fetch.return_value = _mock_snapshot(
+            prices={"AAPL": 175.0}, forex_rates={"USD": {"USD": 1.0}}
+        )
+
+        compact = invoke(runner, portfolio_file, "show")
+        wide = invoke(runner, portfolio_file, "show", "--wide")
+
+        assert wide.exit_code == 0
+        assert "Weight" not in compact.output
+        header, _, aapl, total = wide.output.splitlines()[:4]
+        assert header.split("  ")[-1].strip() == "Weight"
+        # Base Value, Unrealized P&L, P&L % and Weight of the only position
+        assert aapl.split()[-4:] == ["17,500.00", "+2,500.00", "+16.67%", "100.00%"]
+        assert total.split()[-4:] == ["17,500.00", "+2,500.00", "+16.67%", "--"]
+
+    @patch("stonks_cli.main.build_market_snapshot")
     def test_json_output_for_empty_portfolio(self, mock_fetch, runner, portfolio_file):
         result = invoke(runner, portfolio_file, "show", "--json")
 

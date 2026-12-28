@@ -7,9 +7,11 @@ colors and sort keys on top, so both views print the same value for the
 same row.
 """
 
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 from rich.text import Text
 
@@ -18,8 +20,10 @@ from stonks_cli.exchanges import exchange_label
 from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import SESSION_BADGE, Session
-from stonks_cli.models import Portfolio, PortfolioTotals
+from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_total
 from stonks_cli.quote import Quote
+
+T = TypeVar("T")
 
 TABLE_COLUMNS = (
     "Instrument",
@@ -30,12 +34,33 @@ TABLE_COLUMNS = (
     "Daily Chg",
     "Daily Chg %",
     "Mkt Value",
+    "Base Value",
     "Unrealized P&L",
+    "P&L %",
+    "Weight",
 )
 
 # Relative column weights for proportional width distribution.
 # Order matches TABLE_COLUMNS; higher weight = wider column.
-TABLE_COL_WEIGHTS = (3, 2, 1, 2, 2, 2, 2, 2, 2)
+TABLE_COL_WEIGHTS = (3, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1)
+
+# Columns only the wide view shows (``c`` in the TUI, ``stonks show --wide``):
+# all twelve do not fit a 120-column terminal.
+WIDE_ONLY_COLUMNS = ("Base Value", "P&L %", "Weight")
+
+
+def visible_columns(wide: bool) -> tuple[int, ...]:
+    """Return the indexes into TABLE_COLUMNS of the columns a view shows."""
+    return tuple(
+        i
+        for i, label in enumerate(TABLE_COLUMNS)
+        if wide or label not in WIDE_ONLY_COLUMNS
+    )
+
+
+def pick_columns(cells: Sequence[T], columns: tuple[int, ...]) -> tuple[T, ...]:
+    """Return the cells of *columns*, as :func:`visible_columns` gives them."""
+    return tuple(cells[i] for i in columns)
 
 
 class RowKind(Enum):
@@ -64,6 +89,12 @@ class RowData:
     # Currency of avg_cost, last, mkt_value and pnl; for cash, the balance's
     # currency (mkt_value is then in base currency).  None for watchlist.
     currency: str | None = None
+    # mkt_value converted to the portfolio's base currency.
+    base_value: float | None = None
+    # pnl as a percentage of the position's cost basis.
+    pnl_pct: float | None = None
+    # base_value as a percentage of the portfolio's total value.
+    weight: float | None = None
     # Par amount of one bond for a bond position, whose avg_cost, last and
     # chg_abs are then in percent of par.  None for anything else.
     face_value: float | None = None
@@ -99,10 +130,27 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
     """
     rows: list[RowData] = []
     rates = snap.rates(portfolio.base_currency)
+    total = portfolio_total(portfolio, snap.quotes, rates)
+    # An infinite or NaN total (a bad manual bond price) would turn every
+    # other holding's weight into 0 or NaN: treat it as unknown instead.
+    if total is not None and not math.isfinite(total):
+        total = None
+
+    def weight(base_value: float | None) -> float | None:
+        if base_value is None or not total:
+            return None
+        return base_value / total * 100
 
     for pos in portfolio.positions:
         quote = snap.quote(pos.symbol)
         last = quote.price
+        mkt_value = pos.market_value(last) if last is not None else None
+        pnl = pos.unrealized_pnl(last) if last is not None else None
+        rate = rates.get(pos.currency)
+        base_value = (
+            mkt_value * rate if mkt_value is not None and rate is not None else None
+        )
+        cost = pos.cost_basis()
         rows.append(
             RowData(
                 kind=RowKind.POSITION,
@@ -114,9 +162,12 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
                 session=quote.session,
                 chg_pct=quote.change_pct(),
                 chg_abs=quote.change_abs(),
-                mkt_value=pos.market_value(last) if last is not None else None,
-                pnl=pos.unrealized_pnl(last) if last is not None else None,
+                mkt_value=mkt_value,
+                pnl=pnl,
                 currency=pos.currency,
+                base_value=base_value,
+                pnl_pct=pnl / cost * 100 if pnl is not None and cost else None,
+                weight=weight(base_value),
                 face_value=pos.bond.face_value if pos.bond is not None else None,
             )
         )
@@ -141,6 +192,7 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
 
     for cash_pos in portfolio.cash:
         rate = rates.get(cash_pos.currency)
+        base_value = cash_pos.amount * rate if rate is not None else None
         rows.append(
             RowData(
                 kind=RowKind.CASH,
@@ -152,9 +204,11 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
                 session=Session.REGULAR,
                 chg_pct=None,
                 chg_abs=None,
-                mkt_value=cash_pos.amount * rate if rate is not None else None,
+                mkt_value=base_value,
                 pnl=None,
                 currency=cash_pos.currency,
+                base_value=base_value,
+                weight=weight(base_value),
             )
         )
 
@@ -163,6 +217,10 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
 
 def _num(value: float | None, spec: str, missing: str) -> str:
     return missing if value is None else format(value, spec)
+
+
+def _fmt_weight(weight: float | None, missing: str) -> str:
+    return missing if weight is None else f"{weight:.2f}%"
 
 
 def row_cells(rd: RowData) -> tuple[str, ...]:
@@ -183,7 +241,10 @@ def row_cells(rd: RowData) -> tuple[str, ...]:
             "--",
             "--",
             _num(rd.mkt_value, ",.2f", "N/A"),
+            _num(rd.base_value, ",.2f", "N/A"),
             "--",
+            "--",
+            _fmt_weight(rd.weight, "N/A"),
         )
     # A held position without a price has a value we could not compute; a
     # watchlist item has none at all.
@@ -197,7 +258,10 @@ def row_cells(rd: RowData) -> tuple[str, ...]:
         _num(rd.chg_abs, "+.2f", "--"),
         fmt_chg(rd.chg_pct),
         _num(rd.mkt_value, ",.2f", missing),
+        _num(rd.base_value, ",.2f", missing),
         _num(rd.pnl, "+,.2f", missing),
+        fmt_chg(rd.pnl_pct) if rd.pnl_pct is not None else missing,
+        _fmt_weight(rd.weight, missing),
     )
 
 
@@ -229,7 +293,7 @@ ROW_KIND_LABELS: dict[RowKind, str] = {
 
 
 # Indexes into TABLE_COLUMNS of the cells the TUI colors.
-_COL_LAST, _COL_CHG_ABS, _COL_CHG_PCT, _COL_PNL = 4, 5, 6, 8
+_COL_LAST, _COL_CHG_ABS, _COL_CHG_PCT, _COL_PNL, _COL_PNL_PCT = 4, 5, 6, 9, 10
 
 _SESSION_BADGE_STYLE: dict[str, str] = {
     Session.PRE: "bold yellow",
@@ -264,6 +328,7 @@ def _styled_cells(rd: RowData, cells: tuple[str, ...]) -> tuple[str | Text, ...]
     if rd.pnl is not None:
         style = "bold green" if rd.pnl >= 0 else "bold red"
         out[_COL_PNL] = Text(cells[_COL_PNL], style=style)
+        out[_COL_PNL_PCT] = Text(cells[_COL_PNL_PCT], style=style)
     # DataTable parses a plain str cell as markup, which would drop a
     # bracketed part of a label such as "T-BILL [@AUCTION]"; Text is shown
     # as is.
@@ -280,7 +345,10 @@ def _sort_key(rd: RowData) -> tuple[Any, ...]:
         rd.chg_abs,
         rd.chg_pct,
         rd.mkt_value,
+        rd.base_value,
         rd.pnl,
+        rd.pnl_pct,
+        rd.weight,
     )
     return (rd.symbol, rd.exchange, *(0.0 if v is None else v for v in values))
 
@@ -299,6 +367,14 @@ def _fmt_total(value: float | None, signed: bool = False) -> Text:
     return Text(f"{sign}{value:,.2f}", style=f"bold {color}")
 
 
+def _fmt_total_pct(pct: float | None) -> Text:
+    """Return a bold, green/red percentage total cell."""
+    if pct is None:
+        return _TOTAL_DASH.copy()
+    color = "green" if pct >= 0 else "red"
+    return Text(fmt_chg(pct), style=f"bold {color}")
+
+
 def total_chg_pct(totals: PortfolioTotals) -> float | None:
     """Return today's change as a percentage of yesterday's portfolio value.
 
@@ -314,19 +390,31 @@ def total_chg_pct(totals: PortfolioTotals) -> float | None:
     return totals.daily_chg / prev_value * 100
 
 
-def total_row_cells(totals: PortfolioTotals, base_currency: str) -> tuple[Text, ...]:
+def total_pnl_pct(totals: PortfolioTotals) -> float | None:
+    """Return the unrealized P&L as a percentage of the positions' cost.
+
+    Cash is left out of the cost, since it has no P&L.  None when either
+    total is unknown or no position has a cost.
+    """
+    if totals.pnl is None or not totals.position_cost:
+        return None
+    return totals.pnl / totals.position_cost * 100
+
+
+def total_row_cells(
+    totals: PortfolioTotals, base_currency: str, wide: bool = False
+) -> tuple[Text, ...]:
     """Return the display cells of the TOTAL row, one per TABLE_COLUMNS entry.
 
-    Totals are in *base_currency*, shown in the Exchange column.  Columns
-    with no meaningful sum (quantity, avg cost, price) and unknown totals
-    show ``--``.  The total cost is not shown: it would sit under "Avg Cost".
+    Totals are in *base_currency*, shown in the Exchange column.  The total
+    value sits under "Base Value" in the *wide* view: "Mkt Value" holds
+    amounts in each position's own currency, which do not add up.  The
+    compact view has no "Base Value", so there it sits under "Mkt Value".
+    Columns with no meaningful sum (quantity, avg cost, price, weight) and
+    unknown totals show ``--``.  The total cost is not shown: it would sit
+    under "Avg Cost".
     """
-    chg_pct = total_chg_pct(totals)
-    if chg_pct is None:
-        chg_pct_cell = _TOTAL_DASH.copy()
-    else:
-        color = "green" if chg_pct >= 0 else "red"
-        chg_pct_cell = Text(fmt_chg(chg_pct), style=f"bold {color}")
+    total = _fmt_total(totals.mkt_value)
     return (
         Text("TOTAL", style="bold"),
         Text(base_currency, style="bold"),
@@ -334,9 +422,12 @@ def total_row_cells(totals: PortfolioTotals, base_currency: str) -> tuple[Text, 
         _TOTAL_DASH.copy(),
         _TOTAL_DASH.copy(),
         _fmt_total(totals.daily_chg, signed=True),
-        chg_pct_cell,
-        _fmt_total(totals.mkt_value),
+        _fmt_total_pct(total_chg_pct(totals)),
+        _TOTAL_DASH.copy() if wide else total,
+        total.copy(),
         _fmt_total(totals.pnl, signed=True),
+        _fmt_total_pct(total_pnl_pct(totals)),
+        _TOTAL_DASH.copy(),
     )
 
 

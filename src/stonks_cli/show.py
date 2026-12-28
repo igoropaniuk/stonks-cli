@@ -5,8 +5,10 @@ from stonks_cli.models import Portfolio, portfolio_totals
 from stonks_cli.portfolio_table import (
     TABLE_COLUMNS,
     build_row_data,
+    pick_columns,
     row_cells,
     total_row_cells,
+    visible_columns,
 )
 
 
@@ -30,14 +32,23 @@ def _render_table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
     return "\n".join(lines)
 
 
-def format_show_table(portfolio: Portfolio, snap: MarketSnapshot) -> str:
-    """Build a plain-text table for a single portfolio."""
+def format_show_table(
+    portfolio: Portfolio, snap: MarketSnapshot, wide: bool = False
+) -> str:
+    """Build a plain-text table for a single portfolio.
+
+    *wide* adds the columns the dashboard shows after pressing ``c``.
+    """
     rows = _collect_rows(portfolio, snap)
     totals = portfolio_totals(
         portfolio, snap.quotes, snap.rates(portfolio.base_currency)
     )
     # Same TOTAL row as the dashboard, so both views agree.
     total_row = tuple(
-        str(cell) for cell in total_row_cells(totals, portfolio.base_currency)
+        str(cell) for cell in total_row_cells(totals, portfolio.base_currency, wide)
     )
-    return _render_table(TABLE_COLUMNS, [*rows, total_row])
+    cols = visible_columns(wide)
+    return _render_table(
+        pick_columns(TABLE_COLUMNS, cols),
+        [pick_columns(row, cols) for row in [*rows, total_row]],
+    )

@@ -370,6 +370,13 @@ class PortfolioActionsMixin(_AppBase):
     def action_view_logs(self) -> None:
         self.push_screen(LogViewerScreen())
 
+    def action_toggle_columns(self) -> None:
+        """Switch every portfolio table between the compact and wide columns."""
+        widgets = list(self.query(PortfolioTableWidget))
+        wide = not (widgets and widgets[0].wide)
+        for widget in widgets:
+            widget.set_wide(wide)
+
     def action_toggle_news(self) -> None:
         try:
             widget = self.query_one(NewsFeedWidget)

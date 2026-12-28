@@ -20,8 +20,10 @@ from stonks_cli.portfolio_table import (
     RowMeta,
     TuiRowData,
     build_row_data,
+    pick_columns,
     to_tui_rows,
     total_row_cells,
+    visible_columns,
 )
 
 TOTAL_ROW_KEY = "__total__"
@@ -39,8 +41,6 @@ class PortfolioTableWidget(Widget):
     PortfolioTableWidget DataTable { overflow-x: hidden; }
     """
 
-    _COL_WEIGHTS = TABLE_COL_WEIGHTS
-
     def __init__(
         self,
         widget_id: str | None = None,
@@ -51,6 +51,8 @@ class PortfolioTableWidget(Widget):
         self._sort_column: int | None = None
         self._sort_reverse: bool = False
         self._row_meta: dict[str, RowMeta] = {}
+        # Indexes into TABLE_COLUMNS of the columns on screen.
+        self._columns = visible_columns(wide=False)
         # Cached market data: populated by refresh_data(), reused on sort.
         self._portfolio: Portfolio | None = None
         self._snap: MarketSnapshot = MarketSnapshot()
@@ -59,10 +61,31 @@ class PortfolioTableWidget(Widget):
         yield DataTable(zebra_stripes=True, cursor_type="row", id=self._table_id)
 
     def on_mount(self) -> None:
+        self._add_columns()
+
+    def _add_columns(self) -> None:
         table = self.query_one(DataTable)
-        for label in TABLE_COLUMNS:
+        for label in pick_columns(TABLE_COLUMNS, self._columns):
             table.add_column(label)
         self.call_after_refresh(self._resize_columns)
+
+    @property
+    def wide(self) -> bool:
+        """True when the table shows every column, not the compact set."""
+        return self._columns == visible_columns(wide=True)
+
+    def set_wide(self, wide: bool) -> None:
+        """Show every column (*wide*) or the compact set, keeping the sort."""
+        columns = visible_columns(wide)
+        if columns == self._columns:
+            return
+        self._columns = columns
+        if self._sort_column not in columns:
+            self._sort_column = None
+            self._sort_reverse = False
+        self.query_one(DataTable).clear(columns=True)
+        self._add_columns()
+        self._repaint()
 
     def on_resize(self) -> None:
         self._resize_columns()
@@ -76,14 +99,15 @@ class PortfolioTableWidget(Widget):
         # Each column has 1-char padding on each side inside the DataTable.
         # Total overhead = 2 * n chars.
         available = max(n, self.size.width - 2 * n)
-        total_weight = sum(self._COL_WEIGHTS)
+        weights = pick_columns(TABLE_COL_WEIGHTS, self._columns)
+        total_weight = sum(weights)
         # Pre-allocate minimum width of 1 to every column, then distribute
         # the remaining space proportionally so widths never go negative.
         widths = [1] * n
         remaining = available - n
         if remaining > 0:
             for i in range(n):
-                widths[i] += int(remaining * self._COL_WEIGHTS[i] / total_weight)
+                widths[i] += int(remaining * weights[i] / total_weight)
         # Assign any rounding remainder to the last column so total fills exactly.
         widths[-1] += available - sum(widths)
         for col, width in zip(cols, widths):
@@ -124,7 +148,9 @@ class PortfolioTableWidget(Widget):
             self.post_message(self.RowSelected(meta, self._portfolio))
 
     def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
-        col = event.column_index
+        # Sort state is kept as an index into TABLE_COLUMNS, so it survives
+        # switching between the compact and the wide view.
+        col = self._columns[event.column_index]
         if self._sort_column == col:
             self._sort_reverse = not self._sort_reverse
         else:
@@ -156,7 +182,7 @@ class PortfolioTableWidget(Widget):
         self._row_meta.clear()
         for _, cells, meta in rows:
             rkey = f"{meta.kind.name}:{meta.symbol}"
-            table.add_row(*cells, key=rkey)
+            table.add_row(*pick_columns(cells, self._columns), key=rkey)
             self._row_meta[rkey] = meta
 
     def _render_rows(self, table: DataTable) -> None:
@@ -171,9 +197,8 @@ class PortfolioTableWidget(Widget):
         totals = portfolio_totals(
             portfolio, self._snap.quotes, self._snap.rates(portfolio.base_currency)
         )
-        table.add_row(
-            *total_row_cells(totals, portfolio.base_currency), key=TOTAL_ROW_KEY
-        )
+        total = total_row_cells(totals, portfolio.base_currency, self.wide)
+        table.add_row(*pick_columns(total, self._columns), key=TOTAL_ROW_KEY)
         table.move_cursor(row=saved_cursor.row, column=saved_cursor.column)
 
 

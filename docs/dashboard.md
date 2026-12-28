@@ -25,6 +25,20 @@ every 60 seconds; `stonks dashboard --refresh 30` changes that.
 | Mkt Value      | Current market value (Qty * Last Price)                             |
 | Unrealized P&L | Profit/loss vs. average cost (bold green / bold red)                |
 
+Press `c` to switch to the wide view, which adds three columns. They are
+left out by default because twelve columns do not fit a 120-column
+terminal; `stonks show --wide` prints them too.
+
+| Column     | Description                                                        |
+| ---------- | ------------------------------------------------------------------ |
+| Base Value | Mkt Value converted to the portfolio's base currency               |
+| P&L %      | Unrealized P&L as a percentage of the position's cost              |
+| Weight     | Base Value as a percentage of the portfolio's total, cash included |
+
+Weights show `N/A` while any price or forex rate the total needs is missing.
+Sorting by a column is kept when you switch views, unless the view drops
+that column.
+
 Both daily change columns show `--` for closed-session tickers (CLS).
 
 A bold **TOTAL** row stays pinned to the bottom of the table, whatever the
@@ -36,7 +50,9 @@ currency (shown in its Exchange column) using live forex rates:
 | Daily Chg      | Today's value change of all positions (`--` when markets closed)  |
 | Daily Chg %    | Daily Chg as a percentage of yesterday's value (incl. cash)       |
 | Mkt Value      | Market value of all positions plus cash balances                  |
+| Base Value     | The same total in the wide view, where Mkt Value shows `--`       |
 | Unrealized P&L | Sum of unrealized P&L across positions                            |
+| P&L %          | Unrealized P&L as a percentage of the positions' cost (wide view) |
 
 Qty, Avg Cost and Last Price show `--` in the TOTAL row. A total also shows `--`
 while a price or forex rate it needs is missing.
@@ -78,6 +94,7 @@ for the daily change rather than a misleading `0.00`.
 | `Tab`   | Switch focus between portfolio tables               |
 | `b`     | Run a portfolio backtest                            |
 | `n`     | Toggle the news feed panel                          |
+| `c`     | Switch between the default and the wide columns     |
 | `l`     | Open the log viewer                                 |
 | `q`     | Quit                                                |
 
