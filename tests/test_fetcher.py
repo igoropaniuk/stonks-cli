@@ -3,7 +3,7 @@
 import zoneinfo
 from datetime import datetime
 from datetime import time as dtime
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import httpx
 import pandas as pd
@@ -474,10 +474,12 @@ class TestFetchForexRates:
 
 
 def _make_ticker(exchange_code: str | None, currency: str | None = "USD"):
-    """Return a mock yf.Ticker whose fast_info has the given exchange/currency."""
+    """Return a mock yf.Ticker whose history metadata has this exchange/currency."""
     ticker = MagicMock()
-    ticker.fast_info.exchange = exchange_code
-    ticker.fast_info.currency = currency
+    meta = {"exchangeName": exchange_code, "currency": currency}
+    ticker.get_history_metadata.return_value = {
+        k: v for k, v in meta.items() if v is not None
+    }
     return ticker
 
 
@@ -1093,21 +1095,74 @@ class TestCurrentSession:
         assert fetcher.current_session("AAPL") == "regular"
 
 
+def _history(*closes: float | None) -> pd.DataFrame:
+    """Return a daily-history frame with the given Close values."""
+    return pd.DataFrame(
+        {"Close": closes}, index=pd.date_range("2026-01-05", periods=len(closes))
+    )
+
+
 class TestFetchPriceSingle:
-    def test_returns_price_on_success(self, fetcher: PriceFetcher):
+    @staticmethod
+    def _quote(mock_ticker, hist: pd.DataFrame, meta: dict | None = None):
+        ticker = mock_ticker.return_value
+        ticker.history.return_value = hist
+        ticker.get_history_metadata.return_value = meta or {}
+        return ticker
+
+    def test_returns_last_close_on_success(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = 175.5
+            ticker = self._quote(mock_ticker, _history(170.0, 175.5))
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(175.5)
             mock_ticker.assert_called_once_with("AAPL", session=yf_session())
+            # keepna: a missing latest close must stay visible.
+            assert ticker.history.call_args.kwargs["keepna"] is True
 
-    def test_returns_none_for_nan_price(self, fetcher: PriceFetcher):
+    def test_missing_latest_close_uses_quote(self, fetcher: PriceFetcher):
+        # Regression: fast_info.last_price fell back to regularMarketPrice
+        # here; returning the older close would show a stale price.
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = float("nan")
+            self._quote(
+                mock_ticker,
+                _history(170.0, float("nan")),
+                {"regularMarketPrice": 181.0},
+            )
+            assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
+
+    def test_no_closes_uses_quote(self, fetcher: PriceFetcher):
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            self._quote(
+                mock_ticker, _history(float("nan")), {"regularMarketPrice": 181.0}
+            )
+            assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
+
+    def test_empty_history_uses_quote(self, fetcher: PriceFetcher):
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            self._quote(mock_ticker, pd.DataFrame(), {"regularMarketPrice": 181.0})
+            assert fetcher.fetch_price_single("AAPL") == pytest.approx(181.0)
+
+    def test_missing_latest_close_without_quote_uses_older_close(
+        self, fetcher: PriceFetcher
+    ):
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            self._quote(mock_ticker, _history(170.0, float("nan")))
+            assert fetcher.fetch_price_single("AAPL") == pytest.approx(170.0)
+
+    def test_returns_none_without_closes_or_quote(self, fetcher: PriceFetcher):
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            self._quote(
+                mock_ticker, _history(float("nan")), {"regularMarketPrice": None}
+            )
             assert fetcher.fetch_price_single("AAPL") is None
 
-    def test_returns_none_for_none_price(self, fetcher: PriceFetcher):
+    def test_returns_none_for_empty_history(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = None
+            self._quote(mock_ticker, pd.DataFrame())
+            assert fetcher.fetch_price_single("AAPL") is None
+
+    def test_returns_none_for_non_positive_close(self, fetcher: PriceFetcher):
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            self._quote(mock_ticker, _history(0.0), {"regularMarketPrice": 0.0})
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_on_key_error(self, fetcher: PriceFetcher):
@@ -1122,9 +1177,27 @@ class TestFetchPriceSingle:
 
     def test_uppercases_symbol(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = 100.0
+            self._quote(mock_ticker, _history(100.0))
             fetcher.fetch_price_single("aapl")
             mock_ticker.assert_called_once_with("AAPL", session=yf_session())
+
+    def test_does_not_touch_deprecated_fast_info(self, fetcher: PriceFetcher):
+        # Regression: fast_info is deprecated in yfinance 1.9 and its warning
+        # filled the log on every refresh.
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            ticker = mock_ticker.return_value
+            type(ticker).fast_info = PropertyMock(
+                side_effect=AssertionError("fast_info")
+            )
+            ticker.history.return_value = _history(100.0)
+            ticker.get_history_metadata.return_value = {
+                "exchangeName": "NMS",
+                "currency": "USD",
+            }
+            assert fetcher.fetch_price_single("AAPL") == pytest.approx(100.0)
+            assert fetcher.fetch_quote_info(["AAPL"]) == {
+                "AAPL": QuoteInfo("NMS", "USD")
+            }
 
 
 class TestFetchBestEquityPrices:

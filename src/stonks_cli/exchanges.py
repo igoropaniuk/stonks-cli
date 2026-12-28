@@ -39,7 +39,7 @@ class ExchangeInfo:
       legacy exchange name (e.g. BYMA replaced MERVAL/BCBA in 2017).
 
     - yf_codes (e.g. ("BUE",)) lists the exchange code(s) that
-      yf.Ticker(sym).fast_info.exchange returns for securities on this
+      yfinance reports as the exchangeName for securities on this
       exchange.  _YF_CODE_TO_LABEL is built from these so that
       exchange_label() can resolve a display name from the code alone,
       without needing the ticker suffix.

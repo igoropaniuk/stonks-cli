@@ -15,7 +15,7 @@ from stonks_cli.storage import PortfolioStore
 try:
     import yfinance as yf
 
-    from stonks_cli.yf_session import yf_session
+    from stonks_cli.fetcher import yf_last_close
 except ImportError:
     yf = None  # type: ignore[assignment]
 
@@ -56,15 +56,9 @@ def _fail(label: str, detail: str = "") -> None:
 # ---------------------------------------------------------------------------
 
 
-def _yf_last_price(fast_info: object) -> float:
-    """Return the best available price from a yfinance Ticker.fast_info object.
-
-    Prefers ``last_price``; falls back to ``regular_market_previous_close``
-    when ``last_price`` is ``None``; returns ``0.0`` when both are unavailable.
-    """
-    lp = getattr(fast_info, "last_price", None)
-    pc = getattr(fast_info, "regular_market_previous_close", None)
-    return float(lp if lp is not None else (pc if pc is not None else 0))
+def _yf_last_price(symbol: str) -> float:
+    """Return the latest price of *symbol* from Yahoo, or 0.0 if it has none."""
+    return yf_last_close(symbol) or 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -136,13 +130,13 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
     click.echo("\nSymbol validation")
     all_ok = True
 
-    # --- Equity symbols via yfinance fast_info (parallel) ---
+    # --- Equity symbols via yfinance (parallel) ---
     def _probe_equity(sym: str) -> tuple[str, float | None, str | None]:
         """Return (symbol, price, error_msg)."""
         if yf is None:
             return sym, None, "yfinance not installed"
         try:
-            price = _yf_last_price(yf.Ticker(sym, session=yf_session()).fast_info)
+            price = _yf_last_price(sym)
             return sym, price, None
         except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
             return sym, None, str(exc)
@@ -208,7 +202,7 @@ def check_yfinance() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        price = _yf_last_price(yf.Ticker("AAPL", session=yf_session()).fast_info)
+        price = _yf_last_price("AAPL")
         if price > 0:
             _ok("Reachable", f"AAPL last price: {price:.2f}")
             return True
@@ -302,7 +296,7 @@ def check_forex() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        rate = _yf_last_price(yf.Ticker("EURUSD=X", session=yf_session()).fast_info)
+        rate = _yf_last_price("EURUSD=X")
         if rate > 0:
             _ok("EUR/USD reachable", f"rate: {rate:.4f}")
             return True
