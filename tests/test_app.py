@@ -3149,6 +3149,22 @@ class TestOpenUrlSuppressesBrowserStdio:
         assert args[0] is fake_proc.wait
         assert kwargs["thread"] is True
 
+    @patch("stonks_cli.app.subprocess.Popen")
+    def test_browser_session_opens_the_link_in_the_browser(self, mock_popen):
+        # Under ``stonks serve`` a handler launched here would open the link
+        # on the server; Textual's web driver sends it to the user instead.
+        from textual.app import App
+
+        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        with (
+            patch.object(PortfolioApp, "is_web", new=True),
+            patch.object(App, "open_url") as textual_open,
+        ):
+            app.open_url("https://example.com", new_tab=False)
+
+        textual_open.assert_called_once_with("https://example.com", new_tab=False)
+        mock_popen.assert_not_called()
+
     @patch("stonks_cli.app.os")
     @patch("stonks_cli.app.sys")
     def test_windows_uses_startfile(self, mock_sys, mock_os):

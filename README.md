@@ -99,6 +99,7 @@ repeat it to show several side by side: `stonks -p personal -p work`.
 - [Commands][commands] -- every command and option
 - [JSON output][json] -- `--json` for `show`, `detail` and `feed`
 - [Dashboard][dashboard] -- columns, shortcuts and screens
+- [Serving in a browser][serve] -- `stonks serve`, read-only by default
 - [Backtesting][backtesting] -- simulate the portfolio's history
 - [Importing from Interactive Brokers][interactive-brokers]
 - [Running with Docker][docker]
@@ -130,6 +131,7 @@ MIT License. See [LICENSE][license] for details.
 [commands]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/commands.md
 [json]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/json.md
 [dashboard]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/dashboard.md
+[serve]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/serve.md
 [backtesting]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/backtesting.md
 [interactive-brokers]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/import/interactive-brokers.md
 [docker]: https://github.com/igoropaniuk/stonks-cli/blob/main/docs/docker.md
