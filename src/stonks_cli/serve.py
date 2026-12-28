@@ -13,8 +13,9 @@ through the page itself.
 """
 
 import ipaddress
+import json
+import os
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,29 +23,48 @@ from urllib.parse import urlsplit
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 _LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+# The dashboard's arguments, as a JSON list, for each tab's process.
+SERVE_ARGS_ENV = "STONKS_SERVE_ARGS"
+_CHILD_MODULE = "stonks_cli.serve"
 
 
-def dashboard_command(
+def dashboard_args(
     paths: list[Path],
     refresh: float,
     read_only: bool,
     log_level: str,
-) -> str:
-    """Return the shell command that runs one dashboard for a browser tab.
-
-    textual-serve runs it through the shell, so every argument is quoted.
-    The current interpreter is used, so the served dashboard is the same
-    installation as the ``stonks`` that serves it.
-    """
-    argv = [sys.executable, "-m", "stonks_cli", "--log-level", log_level]
+) -> list[str]:
+    """Return the ``stonks`` arguments that run one dashboard for a tab."""
+    args = ["--log-level", log_level]
     for path in paths:
-        argv += ["-p", str(path.expanduser().resolve())]
-    argv += ["dashboard", "--refresh", str(refresh)]
+        args += ["-p", str(path.expanduser().resolve())]
+    args += ["dashboard", "--refresh", str(refresh)]
     if read_only:
-        argv.append("--read-only")
+        args.append("--read-only")
+    return args
+
+
+def child_command() -> str:
+    """Return the shell command textual-serve runs for each browser tab.
+
+    textual-serve hands the command to the shell (cmd.exe on Windows), where
+    a portfolio path such as ``R&D\\portfolio.yaml`` would be cut at the
+    ``&``.  So the arguments travel in :data:`SERVE_ARGS_ENV`, which the tab
+    inherits, and the command is only this interpreter, so the dashboard is
+    the same installation as the ``stonks`` serving it.
+    """
     if sys.platform == "win32":
-        return subprocess.list2cmdline(argv)
-    return shlex.join(argv)
+        # Inside double quotes cmd.exe keeps spaces and "&" literal; a
+        # Windows path cannot contain a double quote.
+        return f'"{sys.executable}" -m {_CHILD_MODULE}'
+    return shlex.join([sys.executable, "-m", _CHILD_MODULE])
+
+
+def run_child() -> None:
+    """Run the dashboard of one browser tab with the arguments from serve."""
+    from stonks_cli.main import main
+
+    main(args=json.loads(os.environ[SERVE_ARGS_ENV]), prog_name="stonks")
 
 
 def is_loopback(host: str) -> bool:
@@ -123,3 +143,7 @@ def server_url(host: str, port: int) -> str:
     """Return the URL a browser uses to reach ``host:port`` directly."""
     name = f"[{host}]" if ":" in host else host  # IPv6 needs brackets
     return f"http://{name}" if port == 80 else f"http://{name}:{port}"
+
+
+if __name__ == "__main__":
+    run_child()

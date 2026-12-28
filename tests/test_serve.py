@@ -1,5 +1,7 @@
 """Tests for ``stonks serve``."""
 
+import json
+import os
 import shlex
 import subprocess
 import sys
@@ -11,7 +13,9 @@ from click.testing import CliRunner
 
 from stonks_cli.main import main
 from stonks_cli.serve import (
-    dashboard_command,
+    SERVE_ARGS_ENV,
+    child_command,
+    dashboard_args,
     host_allowed,
     is_loopback,
     is_wildcard,
@@ -20,37 +24,63 @@ from stonks_cli.serve import (
 )
 
 
-class TestDashboardCommand:
+class TestDashboardArgs:
     def test_read_only_dashboard_for_each_portfolio(self, tmp_path: Path):
-        work = tmp_path / "my work.yaml"
-        command = dashboard_command(
+        work = tmp_path / "R&D" / "my work.yaml"
+        args = dashboard_args(
             [tmp_path / "a.yaml", work], 30.0, read_only=True, log_level="INFO"
         )
-        argv = _argv(command)
-        assert argv[:3] == [sys.executable, "-m", "stonks_cli"]
-        assert argv[3:5] == ["--log-level", "INFO"]
-        # The space in the path survives the shell textual-serve runs.
-        assert argv[5:9] == ["-p", str(tmp_path / "a.yaml"), "-p", str(work)]
-        assert argv[9:] == ["dashboard", "--refresh", "30.0", "--read-only"]
+        assert args == [
+            "--log-level",
+            "INFO",
+            "-p",
+            str((tmp_path / "a.yaml").resolve()),
+            "-p",
+            str(work.resolve()),
+            "dashboard",
+            "--refresh",
+            "30.0",
+            "--read-only",
+        ]
 
     def test_edits_allowed(self, tmp_path: Path):
-        command = dashboard_command(
+        args = dashboard_args(
             [tmp_path / "a.yaml"], 60.0, read_only=False, log_level="WARNING"
         )
-        assert "--read-only" not in _argv(command)
+        assert "--read-only" not in args
 
     def test_paths_are_absolute(self, tmp_path: Path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        command = dashboard_command(
-            [Path("rel.yaml")], 60.0, read_only=True, log_level="WARNING"
-        )
-        assert str((tmp_path / "rel.yaml").resolve()) in _argv(command)
+        args = dashboard_args([Path("rel.yaml")], 60.0, True, "WARNING")
+        assert str((tmp_path / "rel.yaml").resolve()) in args
 
-    def test_windows_quoting(self, tmp_path: Path, monkeypatch):
+
+class TestChildCommand:
+    def test_only_the_interpreter_reaches_the_shell(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
+        command = child_command()
+        assert shlex.split(command) == [sys.executable, "-m", "stonks_cli.serve"]
+
+    def test_windows_quotes_the_interpreter(self, monkeypatch):
         monkeypatch.setattr(sys, "platform", "win32")
-        path = tmp_path / "my work.yaml"
-        command = dashboard_command([path], 60.0, read_only=True, log_level="WARNING")
-        assert f'"{path}"' in command
+        monkeypatch.setattr(sys, "executable", r"C:\R&D\Python\python.exe")
+        assert child_command() == r'"C:\R&D\Python\python.exe" -m stonks_cli.serve'
+
+    def test_paths_with_shell_characters_reach_the_dashboard(self, tmp_path: Path):
+        # Runs through the real shell, as textual-serve does: cmd.exe on
+        # Windows would cut an unquoted "R&D" path at the "&".
+        portfolio = tmp_path / "R&D (old)" / "p.yaml"
+        env = {**os.environ, SERVE_ARGS_ENV: json.dumps(["-p", str(portfolio), "show"])}
+        result = subprocess.run(
+            child_command(),
+            shell=True,  # noqa: S602 -- the point of the test
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "Portfolio is empty."
 
 
 @pytest.mark.parametrize(
@@ -228,7 +258,11 @@ def server_cls():
 
 def _serve(tmp_path: Path, *args: str):
     portfolio = tmp_path / "p.yaml"
-    return CliRunner().invoke(main, ["-p", str(portfolio), "serve", *args])
+    # serve hands the dashboard's arguments to its tabs in the environment.
+    with patch.dict(os.environ):
+        result = CliRunner().invoke(main, ["-p", str(portfolio), "serve", *args])
+        result.tab_args = json.loads(os.environ.get(SERVE_ARGS_ENV, "null"))
+    return result
 
 
 class TestServeCommand:
@@ -236,8 +270,8 @@ class TestServeCommand:
         result = _serve(tmp_path)
 
         assert result.exit_code == 0, result.output
-        command = server_cls.call_args.args[0]
-        assert _argv(command)[-1] == "--read-only"
+        assert server_cls.call_args.args[0] == child_command()
+        assert result.tab_args[-1] == "--read-only"
         kwargs = server_cls.call_args.kwargs
         assert (kwargs["host"], kwargs["port"]) == ("127.0.0.1", 8000)
         assert kwargs["public_url"] is None
@@ -259,9 +293,8 @@ class TestServeCommand:
         )
 
         assert result.exit_code == 0, result.output
-        argv = _argv(server_cls.call_args.args[0])
-        assert "--read-only" not in argv
-        assert argv[-2:] == ["--refresh", "15.0"]
+        assert "--read-only" not in result.tab_args
+        assert result.tab_args[-2:] == ["--refresh", "15.0"]
         kwargs = server_cls.call_args.kwargs
         assert (kwargs["host"], kwargs["port"]) == ("0.0.0.0", 9000)
         assert kwargs["public_url"] == "https://stonks.example.com"
@@ -315,17 +348,3 @@ def test_python_m_stonks_cli():
     )
     assert result.returncode == 0
     assert result.stdout.strip()
-
-
-def _argv(command: str) -> list[str]:
-    """Split *command* the way the platform's shell will.
-
-    ``dashboard_command`` quotes for cmd.exe on Windows, where backslashes
-    are path separators, not escapes, so POSIX splitting would eat them.
-    """
-    if sys.platform != "win32":
-        return shlex.split(command)
-    return [
-        arg[1:-1] if len(arg) > 1 and arg[0] == arg[-1] == '"' else arg
-        for arg in shlex.split(command, posix=False)
-    ]
