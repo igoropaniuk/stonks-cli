@@ -400,25 +400,6 @@ class Portfolio:
             existing.quantity -= quantity
 
 
-def collect_all_items(
-    portfolios: "list[Portfolio]",
-) -> "list[Position | WatchlistItem]":
-    """Return a deduplicated flat list of positions and watchlist items.
-
-    When the same symbol appears in multiple portfolios, the first occurrence
-    is kept and subsequent ones are skipped.  Intended for use-cases that need
-    to probe all symbols without per-portfolio context (e.g. doctor checks).
-    """
-    seen: set[str] = set()
-    result: list[Position | WatchlistItem] = []
-    for portfolio in portfolios:
-        for item in portfolio.all_items():
-            if item.symbol not in seen:
-                seen.add(item.symbol)
-                result.append(item)
-    return result
-
-
 @dataclass
 class PortfolioTotals:
     """Portfolio-wide sums in base currency; None when data is incomplete.

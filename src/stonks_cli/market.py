@@ -4,14 +4,15 @@ import logging
 from dataclasses import dataclass, field
 
 from stonks_cli.bond_fetcher import BondPriceFetcher
-from stonks_cli.bonds import BondInfo
 from stonks_cli.crypto_fetcher import CryptoFetcher
 from stonks_cli.fetcher import PriceFetcher
+from stonks_cli.holdings import Holdings, classify_portfolios
 from stonks_cli.models import Portfolio
 from stonks_cli.quote import NO_QUOTE, Quote
 from stonks_cli.quote_sources import (
     BondQuotes,
     CoinGeckoQuotes,
+    QuoteSource,
     YahooQuotes,
     fetch_quotes,
 )
@@ -41,30 +42,6 @@ class MarketSnapshot:
         return any(q.price is not None for q in self.quotes.values())
 
 
-def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
-    """Return bond terms keyed by symbol; the first portfolio listing it wins."""
-    bonds: dict[str, BondInfo] = {}
-    for portfolio in portfolios:
-        for pos in portfolio.positions:
-            if pos.bond is not None and pos.symbol not in bonds:
-                bonds[pos.symbol] = pos.bond
-    return bonds
-
-
-def _collect_asset_symbols(
-    portfolios: list[Portfolio],
-) -> tuple[dict[str, str | None], dict[str, str]]:
-    """Return per-symbol asset-type and external-id maps across all portfolios."""
-    asset_types: dict[str, str | None] = {}
-    external_ids: dict[str, str] = {}
-    for portfolio in portfolios:
-        for item in portfolio.positions + portfolio.watchlist:
-            asset_types[item.symbol] = item.asset_type
-            if item.external_id:
-                external_ids[item.symbol] = item.external_id
-    return asset_types, external_ids
-
-
 def _fetch_forex_data(
     fetcher: PriceFetcher,
     portfolios: list[Portfolio],
@@ -80,6 +57,14 @@ def _fetch_forex_data(
     }
 
 
+def crypto_sources(fetcher: PriceFetcher, held: Holdings) -> list[QuoteSource]:
+    """Return the sources tried for crypto, in order: CoinGecko, then Yahoo."""
+    return [
+        CoinGeckoQuotes(CryptoFetcher(), held.external_ids),
+        YahooQuotes(fetcher, extended_hours=False),
+    ]
+
+
 def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
     """Fetch all market data required to display the given portfolios.
 
@@ -90,27 +75,15 @@ def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
     Treasury FedInvest, or a yield-curve model).
     """
     fetcher = PriceFetcher()
-    bonds = _collect_bonds(portfolios)
-    asset_types, external_ids = _collect_asset_symbols(portfolios)
-    all_symbols = [s for s in asset_types if s not in bonds]
-    crypto_symbols = [s for s in all_symbols if asset_types.get(s) == "crypto"]
-    equity_symbols = [s for s in all_symbols if s not in crypto_symbols]
+    held = classify_portfolios(portfolios)
 
-    quotes = fetch_quotes(equity_symbols, [YahooQuotes(fetcher)])
-    if crypto_symbols:
-        quotes.update(
-            fetch_quotes(
-                crypto_symbols,
-                [
-                    CoinGeckoQuotes(CryptoFetcher(), external_ids),
-                    YahooQuotes(fetcher, extended_hours=False),
-                ],
-            )
-        )
-    if bonds:
+    quotes = fetch_quotes(held.equities, [YahooQuotes(fetcher)])
+    if held.crypto:
+        quotes.update(fetch_quotes(held.crypto, crypto_sources(fetcher, held)))
+    if held.bonds:
         # A bond that no source could price gets no quote at all.
         quotes.update(
-            fetch_quotes(list(bonds), [BondQuotes(BondPriceFetcher(), bonds)])
+            fetch_quotes(list(held.bonds), [BondQuotes(BondPriceFetcher(), held.bonds)])
         )
     return MarketSnapshot(
         quotes=quotes, forex_rates=_fetch_forex_data(fetcher, portfolios)

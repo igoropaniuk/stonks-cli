@@ -47,3 +47,21 @@ def test_unpriced_bond_fails_with_hint(capsys):
     ):
         assert check_symbols([BOND]) is False
     assert "add a Treasury cusip or a manual price" in capsys.readouterr().out
+
+
+def test_coin_priced_only_by_yahoo_passes(capsys):
+    """Regression: doctor asked only CoinGecko, so it failed a coin the
+    dashboard prices through its Yahoo fallback."""
+    coin = Position("XYZ-USD", 1, 1.0, asset_type="crypto")
+    crypto = MagicMock()
+    crypto.fetch_prices_and_changes.return_value = ({}, {})
+    fetcher = MagicMock()
+    fetcher.fetch_prices.return_value = {"XYZ-USD": 2.5}
+    fetcher.fetch_previous_closes.return_value = {}
+    fetcher.fetch_quote_info.return_value = {}
+    with (
+        patch("stonks_cli.market.CryptoFetcher", return_value=crypto),
+        patch("stonks_cli.fetcher.PriceFetcher", return_value=fetcher),
+    ):
+        assert check_symbols([coin]) is True
+    assert "XYZ-USD" in capsys.readouterr().out

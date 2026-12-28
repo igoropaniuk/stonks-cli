@@ -340,6 +340,24 @@ class TestBondsInSnapshot:
         assert snap.quote("UST5.0SEP31") is quote
         assert quote.session == "regular"
 
+    def test_watched_symbol_in_an_earlier_portfolio_stays_a_bond(self):
+        bond = self._bond_position()
+        watcher = _make_portfolio(watchlist=[WatchlistItem("UST5.0SEP31")])
+        holder = _make_portfolio(positions=[bond])
+        fetcher = _make_fetcher_mock(
+            best_equity_prices={"UST5.0SEP31": (25.0, "regular")}
+        )
+        bond_fetcher = MagicMock()
+        quote = BondQuote(price=99.5, prev_close=None, source=BondSource.MANUAL)
+        bond_fetcher.fetch_quotes.return_value = {"UST5.0SEP31": quote}
+        with (
+            patch("stonks_cli.market.PriceFetcher", return_value=fetcher),
+            patch("stonks_cli.market.BondPriceFetcher", return_value=bond_fetcher),
+        ):
+            snap = build_market_snapshot([watcher, holder])
+        fetcher.fetch_best_equity_prices.assert_not_called()
+        assert snap.quote("UST5.0SEP31") is quote
+
     def test_unpriced_bond_has_no_quote(self):
         portfolio = _make_portfolio(positions=[self._bond_position()])
         bond_fetcher = MagicMock()

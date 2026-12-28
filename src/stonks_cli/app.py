@@ -18,6 +18,7 @@ from textual.widgets import Header, Label, Static
 
 from stonks_cli.actions import PortfolioActionsMixin
 from stonks_cli.helpers import ThreadGuardMixin
+from stonks_cli.holdings import classify_portfolios
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio, combined_portfolio_total
 from stonks_cli.news_fetcher import NewsFetcher, NewsItem
@@ -298,19 +299,12 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
     # ------------------------------------------------------------------
 
     def _collect_symbols(self) -> list[str]:
-        """Return unique equity/watchlist symbols across all portfolios.
+        """Return the symbols with a news feed: equities and crypto.
 
         Bonds are left out: their symbols are user-chosen labels with no
         news feed behind them.
         """
-        symbols: set[str] = set()
-        for portfolio in self.portfolios:
-            for pos in portfolio.positions:
-                if not pos.is_bond:
-                    symbols.add(pos.symbol)
-            for item in portfolio.watchlist:
-                symbols.add(item.symbol)
-        return list(symbols)
+        return classify_portfolios(self.portfolios).priced_by_market
 
     @work(thread=True)
     def _refresh_news(self) -> None:
