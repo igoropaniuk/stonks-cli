@@ -23,6 +23,7 @@ from stonks_cli.stock_detail import (
     fmt_return,
     format_rows,
 )
+from tests.helpers import make_app
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -43,7 +44,7 @@ def _make_app(positions=None, cash=None, prices=None) -> PortfolioApp:
         positions=positions,
         cash=cash or [],
     )
-    return PortfolioApp(
+    return make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -749,7 +750,7 @@ async def test_escape_pops_detail_screen():
     portfolio = Portfolio(
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)]
     )
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0},
         forex_rates=USD_RATES,

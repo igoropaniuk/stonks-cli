@@ -6,11 +6,9 @@ from typing import NamedTuple
 
 import pandas as pd  # type: ignore[import-untyped]
 
-from stonks_cli.crypto_fetcher import CryptoFetcher as CryptoFetcher  # noqa: F401
 from stonks_cli.exchanges import ExchangeSession, is_crypto_symbol
 from stonks_cli.market_session import Session
 from stonks_cli.quote import valid_price
-from stonks_cli.stock_detail import StockDetail  # re-export for backward compat
 from stonks_cli.yahoo import download_close, last_price, quote_metadata
 
 logger = logging.getLogger(__name__)
@@ -336,18 +334,6 @@ class PriceFetcher:
                 result[sym] = info
         return result
 
-    def fetch_exchange_names(self, symbols: list[str]) -> dict[str, str]:
-        """Return yfinance exchange codes for all equity symbols (US and non-US).
-
-        Thin wrapper over :meth:`fetch_quote_info` kept for callers that
-        only need the exchange code.
-        """
-        return {
-            sym: info.exchange
-            for sym, info in self.fetch_quote_info(symbols).items()
-            if info.exchange
-        }
-
     def fetch_forex_rates(
         self, currencies: list[str], base: str = "USD"
     ) -> dict[str, float]:
@@ -434,14 +420,3 @@ class PriceFetcher:
                 base,
             )
         return rates
-
-    def fetch_stock_detail(self, symbol: str) -> StockDetail:
-        """Fetch comprehensive detail for a single ticker.
-
-        Delegates to :class:`~stonks_cli.stock_detail.StockDetailFetcher`.
-        Kept on ``PriceFetcher`` for backward compatibility with callers that
-        already hold a ``PriceFetcher`` instance.
-        """
-        from stonks_cli.stock_detail import StockDetailFetcher
-
-        return StockDetailFetcher().fetch_stock_detail(symbol)

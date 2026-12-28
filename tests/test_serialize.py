@@ -18,6 +18,7 @@ from stonks_cli.serialize import (
     show_data,
     to_json,
 )
+from tests.helpers import snapshot_from_maps
 from tests.test_show_detail import _EMPTY, _MINIMAL
 
 PORTFOLIO = Portfolio(
@@ -26,7 +27,7 @@ PORTFOLIO = Portfolio(
     watchlist=[WatchlistItem("TSLA")],
     cash=[CashPosition("EUR", 1000.0)],
 )
-SNAP = MarketSnapshot.from_maps(
+SNAP = snapshot_from_maps(
     prices={"AAPL": 160.0, "SAP.DE": 120.0, "TSLA": 240.0},
     prev_closes={"AAPL": 150.0, "TSLA": 250.0},
     sessions={"TSLA": Session.POST},
@@ -74,7 +75,7 @@ class TestPortfolioData:
     def test_bond_prices_are_in_percent_of_par(self):
         bond = BondInfo(maturity=date(2031, 9, 30), coupon=5.0, face_value=1000.0)
         portfolio = Portfolio(positions=[Position("US-T", 2, 98.0, bond=bond)])
-        snap = MarketSnapshot.from_maps(
+        snap = snapshot_from_maps(
             prices={"US-T": 99.0}, forex_rates={"USD": {"USD": 1.0}}
         )
         (row,) = portfolio_data(portfolio, snap)["rows"]
@@ -132,7 +133,7 @@ class TestPortfolioData:
         assert data["totals"]["market_value"] is None
 
     def test_non_finite_values_are_null(self):
-        snap = MarketSnapshot.from_maps(
+        snap = snapshot_from_maps(
             prices={"AAPL": float("nan")}, forex_rates={"USD": {"USD": 1.0}}
         )
         aapl = portfolio_data(Portfolio(positions=[Position("AAPL", 1, 1.0)]), snap)

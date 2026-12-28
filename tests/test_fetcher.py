@@ -499,10 +499,10 @@ class TestFetchQuoteInfo:
             mock_ticker.return_value = _make_ticker(None, "GBp")
             result = fetcher.fetch_quote_info(["BP.L"])
         assert result == {"BP.L": QuoteInfo(None, "GBp")}
-        # ...and the exchange-only wrapper omits it.
+        # ...but it has no exchange code.
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(None, "GBp")
-            assert fetcher.fetch_exchange_names(["BP.L"]) == {}
+            assert _exchanges(fetcher, ["BP.L"]) == {}
 
     def test_non_string_fields_become_none(self, fetcher: PriceFetcher):
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
@@ -534,16 +534,25 @@ class TestFetchQuoteInfo:
         assert len(set(threads)) <= 2
 
 
+def _exchanges(fetcher: PriceFetcher, symbols: list[str]) -> dict[str, str]:
+    """Return the exchange codes fetch_quote_info found."""
+    return {
+        sym: info.exchange
+        for sym, info in fetcher.fetch_quote_info(symbols).items()
+        if info.exchange
+    }
+
+
 class TestFetchExchangeNames:
     def test_empty_symbols_returns_empty(self, fetcher: PriceFetcher):
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
-            result = fetcher.fetch_exchange_names([])
+            result = _exchanges(fetcher, [])
         assert result == {}
         mock_ticker.assert_not_called()
 
     def test_crypto_symbols_skipped(self, fetcher: PriceFetcher):
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
-            result = fetcher.fetch_exchange_names(["BTC-USD", "ETH-EUR"])
+            result = _exchanges(fetcher, ["BTC-USD", "ETH-EUR"])
         assert result == {}
         mock_ticker.assert_not_called()
 
@@ -552,7 +561,7 @@ class TestFetchExchangeNames:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"AAPL": "NMS", "JPM": "NYQ"}[sym]
             )
-            result = fetcher.fetch_exchange_names(["AAPL", "JPM"])
+            result = _exchanges(fetcher, ["AAPL", "JPM"])
         assert result == {"AAPL": "NMS", "JPM": "NYQ"}
 
     def test_eu_symbol_resolved(self, fetcher: PriceFetcher):
@@ -560,7 +569,7 @@ class TestFetchExchangeNames:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"ASML.AS": "AMS"}[sym]
             )
-            result = fetcher.fetch_exchange_names(["ASML.AS"])
+            result = _exchanges(fetcher, ["ASML.AS"])
         assert result == {"ASML.AS": "AMS"}
 
     def test_asia_symbol_resolved(self, fetcher: PriceFetcher):
@@ -568,16 +577,14 @@ class TestFetchExchangeNames:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"7203.T": "TKY"}[sym]
             )
-            result = fetcher.fetch_exchange_names(["7203.T"])
+            result = _exchanges(fetcher, ["7203.T"])
         assert result == {"7203.T": "TKY"}
 
     def test_mixed_symbols(self, fetcher: PriceFetcher):
         codes = {"AAPL": "NMS", "ASML.AS": "AMS", "7203.T": "TKY"}
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(codes[sym])
-            result = fetcher.fetch_exchange_names(
-                ["AAPL", "ASML.AS", "7203.T", "BTC-USD"]
-            )
+            result = _exchanges(fetcher, ["AAPL", "ASML.AS", "7203.T", "BTC-USD"])
         # crypto excluded, equities resolved
         assert result == {"AAPL": "NMS", "ASML.AS": "AMS", "7203.T": "TKY"}
         assert "BTC-USD" not in result
@@ -589,14 +596,14 @@ class TestFetchExchangeNames:
             return _make_ticker("NMS")
 
         with patch("stonks_cli.yahoo.yf.Ticker", side_effect=_side):
-            result = fetcher.fetch_exchange_names(["AAPL", "BAD"])
+            result = _exchanges(fetcher, ["AAPL", "BAD"])
         assert "AAPL" in result
         assert "BAD" not in result
 
     def test_none_code_omitted(self, fetcher: PriceFetcher):
         with patch("stonks_cli.yahoo.yf.Ticker") as mock_ticker:
             mock_ticker.return_value = _make_ticker(None)
-            result = fetcher.fetch_exchange_names(["AAPL"])
+            result = _exchanges(fetcher, ["AAPL"])
         assert result == {}
 
 
@@ -608,7 +615,7 @@ class TestShareClassesAreNotCrypto:
             mock_ticker.side_effect = lambda sym, session: _make_ticker(
                 {"BRK-B": "NYQ", "BF-B": "NYQ"}[sym]
             )
-            result = fetcher.fetch_exchange_names(["BRK-B", "BF-B", "BTC-USD"])
+            result = _exchanges(fetcher, ["BRK-B", "BF-B", "BTC-USD"])
         assert result == {"BRK-B": "NYQ", "BF-B": "NYQ"}
 
     def test_share_class_label_is_exchange(self):

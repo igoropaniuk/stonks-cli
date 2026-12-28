@@ -5,7 +5,6 @@ from datetime import date
 import pytest
 
 from stonks_cli.bonds import BondInfo, clean_value
-from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import (
     CashPosition,
     Portfolio,
@@ -16,6 +15,7 @@ from stonks_cli.models import (
     portfolio_totals,
 )
 from stonks_cli.quote import Quote, daily_change_abs, daily_change_pct
+from tests.helpers import snapshot_from_maps
 
 
 def _quotes(
@@ -23,7 +23,7 @@ def _quotes(
     prev_closes: dict[str, float] | None = None,
     sessions: dict[str, str] | None = None,
 ) -> dict[str, Quote]:
-    return MarketSnapshot.from_maps(
+    return snapshot_from_maps(
         prices=prices, prev_closes=prev_closes, sessions=sessions
     ).quotes
 

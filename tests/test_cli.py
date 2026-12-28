@@ -9,10 +9,10 @@ from click.testing import CliRunner
 
 from stonks_cli import __version__
 from stonks_cli.main import main
-from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position
 from stonks_cli.show import format_show_table
 from stonks_cli.storage import PORTFOLIO_CONFIG_DIR, PortfolioStore
+from tests.helpers import snapshot_from_maps
 
 
 @pytest.fixture
@@ -244,8 +244,7 @@ class TestDashboard:
         invoke(runner, portfolio_file, "dashboard")
 
         _, kwargs = mock_app_cls.call_args
-        assert kwargs["prices"] == {}
-        assert kwargs["forex_rates"] == {}
+        assert kwargs.get("snapshot") is None
         assert len(kwargs["portfolios"]) == 1
 
     @patch("stonks_cli.main.PortfolioApp")
@@ -755,7 +754,7 @@ def _mock_snapshot(
     prices, sessions=None, exchange_codes=None, forex_rates=None, prev_closes=None
 ):
     """Return a MarketSnapshot for use as a build_market_snapshot mock return value."""
-    return MarketSnapshot.from_maps(
+    return snapshot_from_maps(
         prices=prices or {},
         sessions=sessions or {},
         exchange_codes=exchange_codes or {},

@@ -17,12 +17,12 @@ from stonks_cli.forms import (
     TypeSelectScreen,
     WatchFormScreen,
 )
-from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import TABLE_COLUMNS, pick_columns, visible_columns
 from stonks_cli.quote import Quote
 from stonks_cli.widgets import FooterWithTotal, PortfolioTableWidget
+from tests.helpers import make_app, snapshot_from_maps
 
 # Capture before autouse fixture in conftest.py replaces it with a lambda
 _REAL_REFRESH_PRICES = PortfolioApp.__dict__["_refresh_prices"]
@@ -60,7 +60,7 @@ def portfolio() -> Portfolio:
 @pytest.mark.asyncio
 async def test_table_row_count(portfolio: Portfolio) -> None:
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -71,7 +71,7 @@ async def test_table_row_count(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_symbols_appear_in_table(portfolio: Portfolio) -> None:
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -84,7 +84,7 @@ async def test_symbols_appear_in_table(portfolio: Portfolio) -> None:
 async def test_profit_pnl_is_green(portfolio: Portfolio) -> None:
     """P&L cell must carry green style when position is in profit."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}  # AAPL profit, NVDA loss
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -97,7 +97,7 @@ async def test_profit_pnl_is_green(portfolio: Portfolio) -> None:
 async def test_loss_pnl_is_red(portfolio: Portfolio) -> None:
     """P&L cell must carry red style when position is at a loss."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}  # NVDA at a loss (cost 112)
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -109,7 +109,7 @@ async def test_loss_pnl_is_red(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_missing_price_shows_na(portfolio: Portfolio) -> None:
     """When a symbol has no price, all computed cells show N/A."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -122,7 +122,7 @@ async def test_missing_price_shows_na(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_apply_snapshot_updates_table(portfolio: Portfolio) -> None:
     """Calling _apply_snapshot() with new data re-renders the table."""
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0, "NVDA": 90.0},
         forex_rates=USD_RATES,
@@ -131,7 +131,7 @@ async def test_apply_snapshot_updates_table(portfolio: Portfolio) -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         app._apply_snapshot(
-            MarketSnapshot.from_maps(
+            snapshot_from_maps(
                 prices={"AAPL": 200.0, "NVDA": 50.0}, forex_rates=USD_RATES
             )
         )
@@ -142,7 +142,7 @@ async def test_apply_snapshot_updates_table(portfolio: Portfolio) -> None:
 
 @pytest.mark.asyncio
 async def test_default_refresh_interval(portfolio: Portfolio) -> None:
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         assert app.refresh_interval == 60.0
@@ -150,7 +150,7 @@ async def test_default_refresh_interval(portfolio: Portfolio) -> None:
 
 @pytest.mark.asyncio
 async def test_custom_refresh_interval(portfolio: Portfolio) -> None:
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices={}, forex_rates=USD_RATES, refresh_interval=30.0
     )
     async with app.run_test() as pilot:
@@ -163,7 +163,7 @@ async def test_total_usd_single_currency(portfolio: Portfolio) -> None:
     """Total reflects sum of all position market values (all USD)."""
     # AAPL: 100 * 160 = 16 000, NVDA: 200 * 90 = 18 000  ->  total = 34 000
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -182,7 +182,7 @@ async def test_total_converts_foreign_currency() -> None:
     # ASML last price = 800 EUR, EUR/USD = 1.1  ->  total = 10 * 800 * 1.1 = 8 800
     prices = {"ASML": 800.0}
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -198,7 +198,7 @@ async def test_total_row_shows_cost_daily_change_and_pnl(
     # AAPL 100 @ 150 -> 160 (prev 155); NVDA 200 @ 112 -> 90 (prev 91)
     prices = {"AAPL": 160.0, "NVDA": 90.0}
     prev_closes = {"AAPL": 155.0, "NVDA": 91.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         prev_closes=prev_closes,
@@ -222,7 +222,7 @@ async def test_total_row_shows_cost_daily_change_and_pnl(
 async def test_total_row_has_no_row_meta(portfolio: Portfolio) -> None:
     """Item actions ignore the TOTAL row: it has no RowMeta."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -236,7 +236,7 @@ async def test_total_row_has_no_row_meta(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_status_bar_shows_obtaining_when_no_prices(portfolio: Portfolio) -> None:
     """Status bar shows 'Obtaining market data...' before any prices are loaded."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -248,7 +248,7 @@ async def test_status_bar_shows_obtaining_when_no_prices(portfolio: Portfolio) -
 async def test_status_bar_clears_after_prices_loaded(portfolio: Portfolio) -> None:
     """Status bar is empty once prices have been loaded."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -262,7 +262,7 @@ async def test_total_shows_dash_when_any_price_missing(
 ) -> None:
     """Total shows -- when any equity position has no price yet."""
     prices = {"AAPL": 160.0}  # NVDA price is missing
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -282,7 +282,7 @@ async def test_total_shows_dash_when_equity_forex_rate_missing() -> None:
     # EUR rate is absent from forex_rates
     forex_rates: dict[str, dict[str, float]] = {"USD": {"USD": 1.0}}
     prices = {"ASML.AS": 800.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -295,7 +295,7 @@ async def test_pre_market_badge_shown(portfolio: Portfolio) -> None:
     """Price cell for a 'pre' session symbol contains 'PRE'."""
     prices = {"AAPL": 158.0, "NVDA": 90.0}
     sessions = {"AAPL": "pre"}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices=prices, forex_rates=USD_RATES, sessions=sessions
     )
 
@@ -311,7 +311,7 @@ async def test_after_hours_badge_shown(portfolio: Portfolio) -> None:
     """Price cell for a 'post' session symbol contains 'AH'."""
     prices = {"AAPL": 162.0, "NVDA": 90.0}
     sessions = {"AAPL": "post"}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices=prices, forex_rates=USD_RATES, sessions=sessions
     )
 
@@ -327,7 +327,7 @@ async def test_regular_session_no_badge(portfolio: Portfolio) -> None:
     """Price cell for 'regular' session is a plain number with no badge."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
     sessions = {"AAPL": "regular"}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices=prices, forex_rates=USD_RATES, sessions=sessions
     )
 
@@ -352,7 +352,7 @@ async def test_multiple_portfolios_separate_tables() -> None:
         positions=[Position(symbol="NVDA", quantity=5, avg_cost=800.0)],
     )
     prices = {"AAPL": 160.0, "NVDA": 850.0}
-    app = PortfolioApp(portfolios=[p1, p2], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p1, p2], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -369,7 +369,7 @@ async def test_closed_session_badge_shown(portfolio: Portfolio) -> None:
     """Price cell for a 'closed' session symbol contains 'CLS'."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
     sessions = {"AAPL": "closed"}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices=prices, forex_rates=USD_RATES, sessions=sessions
     )
 
@@ -390,7 +390,7 @@ async def test_cash_position_with_known_rate_shown() -> None:
     )
     prices = {"AAPL": 160.0}
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -411,7 +411,7 @@ async def test_cash_position_without_rate_shows_na() -> None:
         base_currency="USD",
     )
     forex_rates: dict[str, dict[str, float]] = {"USD": {"USD": 1.0}}
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=forex_rates)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -424,12 +424,12 @@ async def test_cash_position_without_rate_shows_na() -> None:
 @pytest.mark.asyncio
 async def test_apply_snapshot_sets_all_fields(portfolio: Portfolio) -> None:
     """_apply_snapshot stores the full snapshot and triggers re-render."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
         app._apply_snapshot(
-            MarketSnapshot.from_maps(
+            snapshot_from_maps(
                 prices={"AAPL": 170.0},
                 forex_rates=USD_RATES,
                 sessions={"AAPL": "pre"},
@@ -448,7 +448,7 @@ async def test_apply_snapshot_replaces_snap_atomically(
     portfolio: Portfolio,
 ) -> None:
     """_apply_snapshot replaces the entire stored snapshot."""
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices={},
         forex_rates=USD_RATES,
@@ -458,7 +458,7 @@ async def test_apply_snapshot_replaces_snap_atomically(
 
     async with app.run_test() as pilot:
         await pilot.pause()
-        new_snap = MarketSnapshot.from_maps(
+        new_snap = snapshot_from_maps(
             prices={"AAPL": 160.0}, forex_rates=USD_RATES, sessions={"AAPL": "post"}
         )
         app._apply_snapshot(new_snap)
@@ -469,7 +469,7 @@ async def test_apply_snapshot_replaces_snap_atomically(
 @pytest.mark.asyncio
 async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
     """_refresh_prices forwards the MarketSnapshot returned by build_market_snapshot."""
-    snap = MarketSnapshot.from_maps(
+    snap = snapshot_from_maps(
         prices={"AAPL": 160.0, "NVDA": 90.0},
         sessions={"AAPL": "regular", "NVDA": "regular"},
         exchange_codes={"AAPL": "NMS", "NVDA": "NMS"},
@@ -478,7 +478,7 @@ async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
     )
 
     with patch("stonks_cli.app.build_market_snapshot", return_value=snap) as mock_bms:
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
@@ -492,7 +492,7 @@ async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_populate_tables_no_matches_is_silent(portfolio: Portfolio) -> None:
     """_populate_tables swallows NoMatches from the status widget gracefully."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -504,7 +504,7 @@ async def test_populate_tables_no_matches_is_silent(portfolio: Portfolio) -> Non
 @pytest.mark.asyncio
 async def test_populate_single_no_matches_returns_early(portfolio: Portfolio) -> None:
     """_populate_single returns without error when widgets are gone."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -517,7 +517,7 @@ async def test_refresh_prices_missing_symbol_absent_from_prices(
     portfolio: Portfolio,
 ) -> None:
     """A symbol absent from the snapshot is absent from app.prices after refresh."""
-    snap = MarketSnapshot.from_maps(
+    snap = snapshot_from_maps(
         prices={"AAPL": 160.0},  # NVDA missing
         sessions={"AAPL": "regular"},
         exchange_codes={},
@@ -526,7 +526,7 @@ async def test_refresh_prices_missing_symbol_absent_from_prices(
     )
 
     with patch("stonks_cli.app.build_market_snapshot", return_value=snap):
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
@@ -544,7 +544,7 @@ async def test_refresh_prices_exception_shown_in_error_bar(
     with patch(
         "stonks_cli.app.build_market_snapshot", side_effect=RuntimeError("network down")
     ):
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
@@ -561,7 +561,7 @@ async def test_refresh_prices_clears_error_bar_on_success(
     portfolio: Portfolio,
 ) -> None:
     """A successful refresh clears a previously shown error."""
-    snap = MarketSnapshot.from_maps(
+    snap = snapshot_from_maps(
         prices={"AAPL": 160.0, "NVDA": 90.0},
         sessions={},
         exchange_codes={},
@@ -572,7 +572,7 @@ async def test_refresh_prices_clears_error_bar_on_success(
     with patch(
         "stonks_cli.app.build_market_snapshot", side_effect=RuntimeError("network down")
     ):
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
@@ -592,7 +592,7 @@ async def test_refresh_prices_clears_error_bar_on_success(
 @pytest.mark.asyncio
 async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> None:
     """Shutdown-time call_from_thread failures are treated as a harmless race."""
-    snap = MarketSnapshot.from_maps(
+    snap = snapshot_from_maps(
         prices={"AAPL": 160.0},
         sessions={"AAPL": "regular"},
         exchange_codes={},
@@ -601,7 +601,7 @@ async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> Non
     )
 
     with patch("stonks_cli.app.build_market_snapshot", return_value=snap):
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
         async with app.run_test() as pilot:
             await pilot.pause()
 
@@ -621,7 +621,7 @@ async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> Non
 async def test_sort_by_column_header(portfolio: Portfolio) -> None:
     """Clicking a column header sorts the table by that column."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -657,7 +657,7 @@ async def test_sort_by_column_header(portfolio: Portfolio) -> None:
 async def test_sort_by_different_column(portfolio: Portfolio) -> None:
     """Switching sort to a different column resets direction to ascending."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -693,7 +693,7 @@ def _labels(table: DataTable) -> list[str]:
 @pytest.mark.asyncio
 async def test_c_toggles_the_wide_columns(portfolio: Portfolio) -> None:
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -719,7 +719,7 @@ async def test_c_toggles_the_wide_columns(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_sort_survives_the_column_toggle(portfolio: Portfolio) -> None:
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -760,7 +760,7 @@ async def test_sort_survives_the_column_toggle(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_column_toggle_keeps_the_selected_row(portfolio: Portfolio) -> None:
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -806,7 +806,7 @@ async def test_wide_columns_fit_their_amounts() -> None:
         ]
     )
     prices = {"BIG": 111.1104, "AAPL": 160.0}
-    app = PortfolioApp(portfolios=[big], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[big], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("c")
@@ -829,7 +829,7 @@ async def test_stacked_portfolios_keep_their_columns_aligned() -> None:
         positions=[Position(symbol="BIG", quantity=100_000, avg_cost=100.0)]
     )
     prices = {"BIG": 111.1104, "AAPL": 160.0}
-    app = PortfolioApp(portfolios=[small, big], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[small, big], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test(size=(120, 40)) as pilot:
         for _ in range(2):
@@ -845,7 +845,7 @@ async def test_populate_for_no_matches_returns_early() -> None:
     """_populate_for returns without error when widgets are gone."""
     p1 = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
     p2 = Portfolio(positions=[Position(symbol="NVDA", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p1, p2],
         prices={"AAPL": 100.0, "NVDA": 100.0},
         forex_rates=USD_RATES,
@@ -868,7 +868,7 @@ async def test_pname_with_named_portfolio() -> None:
     p = Portfolio(
         name="Work", positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)]
     )
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         assert app._pname(0) == "Work"
@@ -878,7 +878,7 @@ async def test_pname_with_named_portfolio() -> None:
 async def test_pname_unnamed_portfolio() -> None:
     """_pname returns 'Portfolio N' when name is empty."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         assert app._pname(0) == "Portfolio 1"
@@ -888,7 +888,7 @@ async def test_pname_unnamed_portfolio() -> None:
 async def test_table_to_portfolio_index_single() -> None:
     """Single portfolio always returns index 0."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={"AAPL": 100.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={"AAPL": 100.0}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         table = app.query_one(DataTable)
@@ -904,7 +904,7 @@ async def test_table_to_portfolio_index_multi() -> None:
     p2 = Portfolio(
         name="B", positions=[Position(symbol="NVDA", quantity=1, avg_cost=100.0)]
     )
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p1, p2],
         prices={"AAPL": 100.0, "NVDA": 100.0},
         forex_rates=USD_RATES,
@@ -919,7 +919,7 @@ async def test_table_to_portfolio_index_multi() -> None:
 async def test_get_active_table_and_index_returns_focused(portfolio: Portfolio) -> None:
     """Returns the focused DataTable and its index."""
     prices = {"AAPL": 100.0, "NVDA": 100.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         table = app.query_one(DataTable)
@@ -935,7 +935,7 @@ async def test_get_active_table_and_index_returns_focused(portfolio: Portfolio) 
 async def test_get_active_table_and_index_fallback(portfolio: Portfolio) -> None:
     """Falls back to the single DataTable when nothing is focused."""
     prices = {"AAPL": 100.0, "NVDA": 100.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         # Clear focus so focused is None (not a DataTable)
@@ -951,7 +951,7 @@ async def test_save_calls_store() -> None:
     """_save delegates to the PortfolioStore."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
     mock_store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p], prices={}, forex_rates=USD_RATES, stores=[mock_store]
     )
     async with app.run_test() as pilot:
@@ -970,7 +970,7 @@ async def test_save_conflict_reloads_and_keeps_external_edit(tmp_path) -> None:
     store = PortfolioStore(path=tmp_path / "p.yaml")
     store.save(Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=1.0)]))
     loaded = store.load()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[loaded], prices={}, forex_rates=USD_RATES, stores=[store]
     )
     async with app.run_test() as pilot:
@@ -1002,7 +1002,7 @@ async def test_save_conflict_reloads_and_keeps_external_edit(tmp_path) -> None:
 async def test_save_no_store_does_not_raise() -> None:
     """_save with no stores is a no-op."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         app._save(0)  # must not raise
@@ -1013,7 +1013,7 @@ async def test_save_no_store_does_not_raise() -> None:
 async def test_read_only_disables_the_edit_keys(
     portfolio: Portfolio, read_only: bool
 ) -> None:
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0, "NVDA": 90.0},
         forex_rates=USD_RATES,
@@ -1041,7 +1041,7 @@ async def test_read_only_disables_the_edit_keys(
 async def test_read_only_save_leaves_the_file_alone() -> None:
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
     mock_store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p],
         prices={},
         forex_rates=USD_RATES,
@@ -1064,7 +1064,7 @@ async def test_read_only_callbacks_leave_the_portfolio_alone(
     from stonks_cli.portfolio_table import RowKind
 
     store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0, "NVDA": 90.0},
         forex_rates=USD_RATES,
@@ -1100,7 +1100,7 @@ async def test_read_only_callbacks_leave_the_portfolio_alone(
 
 @pytest.mark.asyncio
 async def test_read_only_empty_portfolio_hint() -> None:
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[Portfolio()], prices={}, forex_rates=USD_RATES, read_only=True
     )
     async with app.run_test() as pilot:
@@ -1549,7 +1549,7 @@ async def test_action_add_equity_new_position() -> None:
     )
     prices = {"AAPL": 160.0}
     mock_store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p], prices=prices, forex_rates=USD_RATES, stores=[mock_store]
     )
 
@@ -1591,7 +1591,7 @@ async def test_action_add_equity_existing_position_weighted_avg() -> None:
         ],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1625,7 +1625,7 @@ async def test_action_add_cash() -> None:
         name="Test", positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)]
     )
     prices = {"AAPL": 100.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1655,7 +1655,7 @@ async def test_action_edit_equity() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1683,7 +1683,7 @@ async def test_action_edit_cash() -> None:
         cash=[CashPosition(currency="EUR", amount=1000.0)],
     )
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=forex_rates)
+    app = make_app(portfolios=[p], prices={}, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1711,7 +1711,7 @@ async def test_action_remove_equity() -> None:
     )
     prices = {"AAPL": 160.0}
     mock_store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p], prices=prices, forex_rates=USD_RATES, stores=[mock_store]
     )
 
@@ -1740,7 +1740,7 @@ async def test_action_remove_cancel() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1768,7 +1768,7 @@ async def test_action_remove_cash() -> None:
     )
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
     mock_store = MagicMock()
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p], prices={}, forex_rates=forex_rates, stores=[mock_store]
     )
 
@@ -1792,7 +1792,7 @@ async def test_action_remove_cash() -> None:
 async def test_bindings_include_tab() -> None:
     """Tab binding is declared with show=True so it appears in the footer."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
     tab_binding = None
     for b in app.BINDINGS:
         if isinstance(b, Binding) and b.key == "tab":
@@ -1869,7 +1869,7 @@ async def test_cash_form_validation_zero_amount() -> None:
 async def test_get_active_table_returns_none_when_no_tables() -> None:
     """_get_active_table_and_index returns None when all widgets are gone."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1888,7 +1888,7 @@ async def test_action_add_cancel_type_select() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1916,7 +1916,7 @@ async def test_action_add_equity_cancel_form() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1944,7 +1944,7 @@ async def test_action_add_cash_cancel_form() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1972,7 +1972,7 @@ async def test_action_edit_equity_cancel() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -1998,7 +1998,7 @@ async def test_action_edit_cash_cancel() -> None:
         cash=[CashPosition(currency="EUR", amount=1000.0)],
     )
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=forex_rates)
+    app = make_app(portfolios=[p], prices={}, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2023,7 +2023,7 @@ async def test_action_edit_equity_rename_symbol() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2053,7 +2053,7 @@ async def test_action_edit_equity_rename_to_existing_blocked() -> None:
         ],
     )
     prices = {"AAPL": 160.0, "NVDA": 850.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2091,7 +2091,7 @@ async def test_action_edit_cash_currency_conflict_blocked() -> None:
         ],
     )
     forex_rates = {"USD": {"USD": 1.0, "EUR": 1.1}}
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=forex_rates)
+    app = make_app(portfolios=[p], prices={}, forex_rates=forex_rates)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2135,7 +2135,7 @@ async def test_watchlist_rows_appear_in_table() -> None:
         watchlist=[WatchlistItem("TSLA"), WatchlistItem("NVDA")],
     )
     prices = {"AAPL": 160.0, "TSLA": 250.0, "NVDA": 130.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2151,7 +2151,7 @@ async def test_watchlist_rows_have_dim_style() -> None:
         watchlist=[WatchlistItem("TSLA")],
     )
     prices = {"TSLA": 250.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2167,7 +2167,7 @@ async def test_watchlist_rows_show_dashes_for_qty_and_cost() -> None:
         watchlist=[WatchlistItem("TSLA")],
     )
     prices = {"TSLA": 250.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2187,7 +2187,7 @@ async def test_watchlist_excluded_from_total() -> None:
     )
     # AAPL: 100 * 160 = 16000
     prices = {"AAPL": 160.0, "TSLA": 250.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2203,7 +2203,7 @@ async def test_add_watch_item_via_hotkey() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2234,7 +2234,7 @@ async def test_edit_watch_item_via_hotkey() -> None:
         watchlist=[WatchlistItem("TSLA")],
     )
     prices = {"TSLA": 250.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2263,7 +2263,7 @@ async def test_remove_watch_item_via_hotkey() -> None:
         watchlist=[WatchlistItem("TSLA")],
     )
     prices = {"TSLA": 250.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2288,7 +2288,7 @@ async def test_type_selector_shows_watch_option() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2312,7 +2312,7 @@ async def test_type_selector_shows_watch_option() -> None:
 async def test_error_bar_hidden_on_startup() -> None:
     """The #error widget starts hidden."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)])
-    app = PortfolioApp(portfolios=[p], prices={"AAPL": 160.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={"AAPL": 160.0}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2324,7 +2324,7 @@ async def test_error_bar_hidden_on_startup() -> None:
 async def test_error_bar_shown_on_duplicate_watchlist_add() -> None:
     """Adding a duplicate watchlist symbol shows an error in the #error bar."""
     p = Portfolio(watchlist=[WatchlistItem("TSLA")])
-    app = PortfolioApp(portfolios=[p], prices={"TSLA": 250.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={"TSLA": 250.0}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2352,7 +2352,7 @@ async def test_error_bar_shown_on_duplicate_watchlist_add() -> None:
 async def test_error_bar_shown_on_duplicate_watchlist_edit() -> None:
     """Renaming a watchlist item to an existing symbol shows an error."""
     p = Portfolio(watchlist=[WatchlistItem("TSLA"), WatchlistItem("META")])
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p],
         prices={"TSLA": 250.0, "META": 500.0},
         forex_rates=USD_RATES,
@@ -2387,7 +2387,7 @@ async def test_error_bar_cleared_on_successful_edit() -> None:
         ]
     )
     prices = {"AAPL": 160.0, "NVDA": 850.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2429,7 +2429,7 @@ async def test_closed_session_shows_cls_and_no_daily_chg() -> None:
     )
     prices = {"UI": 760.0}
     prev_closes = {"UI": 760.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -2452,7 +2452,7 @@ async def test_daily_chg_zero_is_green(portfolio: Portfolio) -> None:
     """Daily change cell is green and shows +0.00% for an unchanged price."""
     prices = {"AAPL": 150.0, "NVDA": 90.0}
     prev_closes = {"AAPL": 150.0, "NVDA": 85.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -2472,7 +2472,7 @@ async def test_daily_chg_positive_shown_green(portfolio: Portfolio) -> None:
     """Daily change cell is green for a positive percentage."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
     prev_closes = {"AAPL": 150.0, "NVDA": 85.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -2493,7 +2493,7 @@ async def test_daily_chg_negative_shown_red(portfolio: Portfolio) -> None:
     """Daily change cell is red for a negative percentage."""
     prices = {"AAPL": 140.0, "NVDA": 90.0}
     prev_closes = {"AAPL": 150.0, "NVDA": 100.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -2515,7 +2515,7 @@ async def test_daily_chg_missing_prev_close_shows_dash() -> None:
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio], prices=prices, forex_rates=USD_RATES, prev_closes={}
     )
 
@@ -2531,7 +2531,7 @@ async def test_daily_chg_watchlist_dim_style() -> None:
     portfolio = Portfolio(watchlist=[WatchlistItem("TSLA")])
     prices = {"TSLA": 260.0}
     prev_closes = {"TSLA": 250.0}
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio],
         prices=prices,
         forex_rates=USD_RATES,
@@ -2555,7 +2555,7 @@ async def test_daily_chg_watchlist_dim_style() -> None:
 async def test_get_row_meta_empty_table_returns_none() -> None:
     """get_row_meta returns None when the DataTable has no rows (IndexError path)."""
     p = Portfolio()  # empty portfolio -> no rows
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2569,7 +2569,7 @@ async def test_row_selected_unknown_key_does_not_post_message(
 ) -> None:
     """on_data_table_row_selected does nothing when row key has no metadata."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2585,7 +2585,7 @@ async def test_row_selected_unknown_key_does_not_post_message(
 async def test_repaint_without_portfolio_returns_early() -> None:
     """PortfolioTableWidget._repaint is a no-op before refresh_data is called."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2599,7 +2599,7 @@ async def test_table_to_portfolio_index_invalid_id_returns_zero() -> None:
     """_table_to_portfolio_index falls back to 0 when the table id suffix is not an int."""  # noqa: E501
     p1 = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
     p2 = Portfolio(positions=[Position(symbol="NVDA", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p1, p2],
         prices={"AAPL": 100.0, "NVDA": 100.0},
         forex_rates=USD_RATES,
@@ -2619,7 +2619,7 @@ async def test_table_to_portfolio_index_invalid_id_returns_zero() -> None:
 @pytest.mark.asyncio
 async def test_show_error_no_widget_is_silent(portfolio: Portfolio) -> None:
     """_show_error is a no-op when the #error widget is not found."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2632,7 +2632,7 @@ async def test_call_from_thread_reraises_non_shutdown_error(
     portfolio: Portfolio,
 ) -> None:
     """_call_from_thread_if_running re-raises RuntimeErrors not from shutdown."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2651,7 +2651,7 @@ async def test_handle_add_equity_mutation_error_shows_error_bar(
 ) -> None:
     """_handle_add_equity shows the error bar when add_equity returns an error."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2675,7 +2675,7 @@ async def test_handle_add_cash_mutation_error_shows_error_bar(
     portfolio: Portfolio,
 ) -> None:
     """_handle_add_cash shows the error bar when add_cash returns an error."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2696,7 +2696,7 @@ async def test_handle_add_watch_duplicate_shows_error_bar() -> None:
         watchlist=[WatchlistItem("TSLA")],
     )
     prices = {"AAPL": 160.0}
-    app = PortfolioApp(portfolios=[p], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2722,7 +2722,7 @@ async def test_handle_add_watch_duplicate_shows_error_bar() -> None:
 async def test_handle_edit_watch_cancel_preserves_item() -> None:
     """Cancelling the watchlist edit form leaves the item unchanged (result=None path)."""  # noqa: E501
     p = Portfolio(watchlist=[WatchlistItem("TSLA")])
-    app = PortfolioApp(portfolios=[p], prices={"TSLA": 250.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={"TSLA": 250.0}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2743,7 +2743,7 @@ async def test_get_active_selection_no_table_returns_none(
     portfolio: Portfolio,
 ) -> None:
     """_get_active_selection returns None when there is no active table."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2756,7 +2756,7 @@ async def test_get_active_selection_no_meta_returns_none(
     portfolio: Portfolio,
 ) -> None:
     """_get_active_selection returns None when the table has no cursor metadata."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2767,7 +2767,7 @@ async def test_get_active_selection_no_meta_returns_none(
 @pytest.mark.asyncio
 async def test_action_add_no_table_is_noop(portfolio: Portfolio) -> None:
     """action_add does nothing when there is no active table."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2778,7 +2778,7 @@ async def test_action_add_no_table_is_noop(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_action_edit_no_selection_is_noop(portfolio: Portfolio) -> None:
     """action_edit does nothing when there is no active selection."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2789,7 +2789,7 @@ async def test_action_edit_no_selection_is_noop(portfolio: Portfolio) -> None:
 @pytest.mark.asyncio
 async def test_action_remove_no_selection_is_noop(portfolio: Portfolio) -> None:
     """action_remove does nothing when there is no active selection."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2801,7 +2801,7 @@ async def test_action_remove_no_selection_is_noop(portfolio: Portfolio) -> None:
 async def test_dispatch_edit_watch_not_found_is_noop() -> None:
     """_dispatch_edit_watch does nothing when the symbol is not in the watchlist."""
     p = Portfolio(watchlist=[WatchlistItem("TSLA")])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2813,7 +2813,7 @@ async def test_dispatch_edit_watch_not_found_is_noop() -> None:
 async def test_dispatch_edit_position_not_found_is_noop() -> None:
     """_dispatch_edit_position does nothing when the symbol is not in positions."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)])
-    app = PortfolioApp(portfolios=[p], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2823,7 +2823,7 @@ async def test_dispatch_edit_position_not_found_is_noop() -> None:
 @pytest.mark.asyncio
 async def test_action_view_logs_opens_screen(portfolio: Portfolio) -> None:
     """Pressing 'l' pushes the log viewer screen."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2838,7 +2838,7 @@ async def test_get_row_meta_unrelated_table_returns_none(
 ) -> None:
     """_get_row_meta returns None when the table is not owned by any widget."""
     prices = {"AAPL": 160.0, "NVDA": 90.0}
-    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2849,10 +2849,10 @@ async def test_get_row_meta_unrelated_table_returns_none(
 @pytest.mark.asyncio
 async def test_refresh_prices_skipped_when_lock_held(portfolio: Portfolio) -> None:
     """_refresh_prices is a no-op when the refresh lock is already held."""
-    snap = MarketSnapshot.from_maps(prices={"AAPL": 160.0}, forex_rates=USD_RATES)
+    snap = snapshot_from_maps(prices={"AAPL": 160.0}, forex_rates=USD_RATES)
 
     with patch("stonks_cli.app.build_market_snapshot", return_value=snap) as mock_bms:
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
         async with app.run_test() as pilot:
             await pilot.pause()
@@ -2872,7 +2872,7 @@ async def test_refresh_news_skipped_while_previous_refresh_runs(
     """News refreshes share one thread pool, so a refresh that overlaps a
     slow one must be skipped instead of queueing behind it."""
     with patch("stonks_cli.app.NewsFetcher") as mock_fetcher:
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
         async with app.run_test() as pilot:
             await pilot.pause()
@@ -2889,7 +2889,7 @@ async def test_refresh_news_skipped_while_previous_refresh_runs(
 async def test_refresh_news_releases_lock_after_failure(portfolio: Portfolio) -> None:
     with patch("stonks_cli.app.NewsFetcher") as mock_fetcher:
         mock_fetcher.return_value.fetch_for_symbols.side_effect = RuntimeError("x")
-        app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
         async with app.run_test() as pilot:
             await pilot.pause()
@@ -2905,7 +2905,7 @@ async def test_refresh_news_releases_lock_after_failure(portfolio: Portfolio) ->
 async def test_action_add_watch_cancel_form_is_noop() -> None:
     """Pressing 'a' -> watch -> cancel does nothing (_handle_add_watch result=None)."""
     p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = PortfolioApp(portfolios=[p], prices={"AAPL": 100.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[p], prices={"AAPL": 100.0}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2928,7 +2928,7 @@ async def test_action_add_watch_cancel_form_is_noop() -> None:
 async def test_dispatch_edit_cash_not_found_is_noop() -> None:
     """_dispatch_edit_cash does nothing when the currency is not in the portfolio."""
     p = Portfolio(cash=[CashPosition(currency="EUR", amount=1000.0)])
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[p],
         prices={},
         forex_rates={"USD": {"USD": 1.0, "EUR": 1.1}},
@@ -2944,7 +2944,7 @@ async def test_dispatch_edit_cash_not_found_is_noop() -> None:
 @pytest.mark.asyncio
 async def test_c_no_longer_opens_a_screen(portfolio: Portfolio) -> None:
     """The AI chat was removed; its old key must not open anything."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -2991,13 +2991,13 @@ async def test_combined_total_widget_hidden_in_single_portfolio_mode(
     stable across single-/multi-portfolio modes) but is hidden via the
     ``-hidden`` class when only one portfolio is loaded -- otherwise it
     would just duplicate the per-portfolio Total row."""
-    app = PortfolioApp(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
     async with app.run_test() as pilot:
         await pilot.pause()
         widget = await _combined_total(app, pilot)
         assert "-hidden" in widget.classes
 
-    multi = PortfolioApp(
+    multi = make_app(
         portfolios=[portfolio, Portfolio(name="Second")],
         prices={},
         forex_rates=USD_RATES,
@@ -3017,7 +3017,7 @@ async def test_combined_total_widget_renders_value(portfolio: Portfolio) -> None
         name="Second",
         positions=[Position(symbol="MSFT", quantity=10, avg_cost=200.0)],
     )
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio, second],
         prices={"AAPL": 200.0, "NVDA": 150.0, "MSFT": 300.0},
         forex_rates=USD_RATES,
@@ -3042,7 +3042,7 @@ async def test_combined_total_widget_renders_na_on_missing_price(
         name="Second",
         positions=[Position(symbol="MISSING", quantity=10, avg_cost=200.0)],
     )
-    app = PortfolioApp(
+    app = make_app(
         portfolios=[portfolio, second],
         prices={"AAPL": 200.0, "NVDA": 150.0},  # MISSING absent
         forex_rates=USD_RATES,
@@ -3092,7 +3092,7 @@ class TestOpenUrlSuppressesBrowserStdio:
         self, mock_popen, mock_sys, _mock_worker
     ):
         mock_sys.platform = "linux"
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com/article")
 
         mock_popen.assert_called_once()
@@ -3111,7 +3111,7 @@ class TestOpenUrlSuppressesBrowserStdio:
     @patch("stonks_cli.app.subprocess.Popen")
     def test_macos_launches_open_with_devnull(self, mock_popen, mock_sys, _mock_worker):
         mock_sys.platform = "darwin"
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com")
 
         args, _ = mock_popen.call_args
@@ -3124,7 +3124,7 @@ class TestOpenUrlSuppressesBrowserStdio:
         self, mock_sys, _mock_popen, mock_wb
     ):
         mock_sys.platform = "linux"
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com", new_tab=True)
 
         mock_wb.assert_called_once_with("https://example.com", new=2)
@@ -3141,7 +3141,7 @@ class TestOpenUrlSuppressesBrowserStdio:
         fake_proc = MagicMock()
         mock_popen.return_value = fake_proc
 
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com")
 
         mock_worker.assert_called_once()
@@ -3155,7 +3155,7 @@ class TestOpenUrlSuppressesBrowserStdio:
         # on the server; Textual's web driver sends it to the user instead.
         from textual.app import App
 
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         with (
             patch.object(PortfolioApp, "is_web", new=True),
             patch.object(App, "open_url") as textual_open,
@@ -3172,7 +3172,7 @@ class TestOpenUrlSuppressesBrowserStdio:
         # ``os.startfile`` directly, which detaches the URL handler
         # natively without leaking stdio onto the TUI.
         mock_sys.platform = "win32"
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com")
 
         mock_os.startfile.assert_called_once_with("https://example.com")
@@ -3185,7 +3185,7 @@ class TestOpenUrlSuppressesBrowserStdio:
     ):
         mock_sys.platform = "win32"
         mock_os.startfile.side_effect = OSError("association missing")
-        app = PortfolioApp(portfolios=[], prices={}, forex_rates=USD_RATES)
+        app = make_app(portfolios=[], prices={}, forex_rates=USD_RATES)
         app.open_url("https://example.com", new_tab=True)
 
         mock_wb.assert_called_once_with("https://example.com", new=2)

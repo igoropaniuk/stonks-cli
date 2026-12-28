@@ -234,8 +234,6 @@ def dashboard(ctx: click.Context, refresh: float, read_only: bool) -> None:
     portfolios = _load_portfolios(stores)
     PortfolioApp(
         portfolios=portfolios,
-        prices={},
-        forex_rates={},
         refresh_interval=refresh,
         stores=stores,
         read_only=read_only,
@@ -258,8 +256,6 @@ def demo(refresh: float) -> None:
     portfolio = store.load()
     PortfolioApp(
         portfolios=[portfolio],
-        prices={},
-        forex_rates={},
         refresh_interval=refresh,
         stores=[store],
     ).run()

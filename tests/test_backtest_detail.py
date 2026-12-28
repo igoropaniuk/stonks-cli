@@ -11,6 +11,7 @@ from stonks_cli.backtest_detail import BacktestScreen
 from stonks_cli.dto import BacktestConfig
 from stonks_cli.helpers import downsample
 from stonks_cli.models import Portfolio, Position
+from tests.helpers import make_app
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -23,7 +24,7 @@ _AAPL_POS = Position(symbol="AAPL", quantity=10, avg_cost=150.0)
 
 def _make_app() -> PortfolioApp:
     portfolio = Portfolio(positions=[_AAPL_POS])
-    return PortfolioApp(
+    return make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0},
         forex_rates=USD_RATES,

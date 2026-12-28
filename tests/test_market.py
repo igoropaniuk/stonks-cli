@@ -12,6 +12,7 @@ from stonks_cli.fetcher import QuoteInfo
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.quote import NO_QUOTE, Quote
+from tests.helpers import snapshot_from_maps
 
 # ---------------------------------------------------------------------------
 # Quote and MarketSnapshot
@@ -38,7 +39,7 @@ class TestQuote:
 
 class TestMarketSnapshot:
     def test_from_maps_merges_fields_per_symbol(self):
-        snap = MarketSnapshot.from_maps(
+        snap = snapshot_from_maps(
             prices={"AAPL": 175.0},
             sessions={"AAPL": "post"},
             prev_closes={"AAPL": 172.0, "MSFT": 300.0},
@@ -58,8 +59,8 @@ class TestMarketSnapshot:
         assert snap.rates("GBP") == {}
 
     def test_has_prices_ignores_quotes_without_a_price(self):
-        assert not MarketSnapshot.from_maps(exchange_codes={"X": "NMS"}).has_prices
-        assert MarketSnapshot.from_maps(prices={"X": 1.0}).has_prices
+        assert not snapshot_from_maps(exchange_codes={"X": "NMS"}).has_prices
+        assert snapshot_from_maps(prices={"X": 1.0}).has_prices
 
 
 # ---------------------------------------------------------------------------

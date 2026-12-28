@@ -16,6 +16,7 @@ from stonks_cli.forms import (
     _validate_required,
 )
 from stonks_cli.models import Portfolio, Position
+from tests.helpers import make_app
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -28,7 +29,7 @@ def _make_app() -> PortfolioApp:
     portfolio = Portfolio(
         positions=[Position(symbol="AAPL", quantity=10, avg_cost=150.0)]
     )
-    return PortfolioApp(
+    return make_app(
         portfolios=[portfolio],
         prices={"AAPL": 160.0},
         forex_rates=USD_RATES,
