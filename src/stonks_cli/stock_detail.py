@@ -127,8 +127,16 @@ class DetailRow(NamedTuple):
     fmt: Callable[..., str]
 
 
-# Earnings start date when Yahoo has one, else the earnings date itself.
-EARNINGS_KEY = "earningsTimestamp"
+def _earnings_ts(start, plain) -> float | None:
+    """Return the earnings start date when Yahoo has one, else the plain date."""
+    return _finite(start) or _finite(plain)
+
+
+def _fmt_earnings(start, plain) -> str:
+    return _fmt_date(_earnings_ts(start, plain))
+
+
+EARNINGS_KEYS = ("earningsTimestampStart", "earningsTimestamp")
 
 SUMMARY_ROWS = (
     DetailRow("Previous Close", ("previousClose",), _fmt_price),
@@ -143,7 +151,7 @@ SUMMARY_ROWS = (
     DetailRow("Beta (5Y Monthly)", ("beta",), _fmt_dec),
     DetailRow("PE Ratio (TTM)", ("trailingPE",), _fmt_dec),
     DetailRow("EPS (TTM)", ("trailingEps",), _fmt_price),
-    DetailRow("Earnings Date (est.)", (EARNINGS_KEY,), _fmt_date),
+    DetailRow("Earnings Date (est.)", EARNINGS_KEYS, _fmt_earnings),
     DetailRow(
         "Forward Dividend & Yield", ("dividendRate", "dividendYield"), _fmt_dividend
     ),
@@ -359,11 +367,7 @@ class StockDetailFetcher:
 
     @staticmethod
     def _fetch_summary(info: dict) -> dict[str, float | None]:
-        values = _raw_values(info, SUMMARY_ROWS)
-        values[EARNINGS_KEY] = _finite(info.get("earningsTimestampStart")) or _finite(
-            info.get(EARNINGS_KEY)
-        )
-        return values
+        return _raw_values(info, SUMMARY_ROWS)
 
     @staticmethod
     def _fetch_earnings(
@@ -490,7 +494,7 @@ class StockDetailFetcher:
         sym = symbol.upper()
         price_histories = self._fetch_price_histories(t, sym)
         summary = self._fetch_summary(info)
-        earnings_date = summary.get(EARNINGS_KEY)
+        earnings_date = _earnings_ts(*(summary.get(k) for k in EARNINGS_KEYS))
         (
             eps_quarters,
             eps_actual,

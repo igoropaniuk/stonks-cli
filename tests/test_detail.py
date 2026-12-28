@@ -224,6 +224,23 @@ class TestDetailRows:
         assert rows["Earnings Date (est.)"] == "Apr 30, 2025"
         assert rows["Ex-Dividend Date"] == "Apr 30, 2025"
 
+    def test_earnings_timestamps_keep_their_yahoo_keys(self):
+        start = datetime(2025, 4, 30, 12).timestamp()
+        plain = datetime(2025, 5, 2, 12).timestamp()
+        summary = StockDetailFetcher._fetch_summary(
+            {"earningsTimestampStart": start, "earningsTimestamp": plain}
+        )
+        assert summary["earningsTimestampStart"] == start
+        assert summary["earningsTimestamp"] == plain
+        rows = dict(format_rows(summary, SUMMARY_ROWS))
+        assert rows["Earnings Date (est.)"] == "Apr 30, 2025"
+
+    def test_earnings_date_falls_back_to_plain_timestamp(self):
+        plain = datetime(2025, 5, 2, 12).timestamp()
+        summary = StockDetailFetcher._fetch_summary({"earningsTimestamp": plain})
+        rows = dict(format_rows(summary, SUMMARY_ROWS))
+        assert rows["Earnings Date (est.)"] == "May 02, 2025"
+
     def test_rows_without_values_are_left_out(self):
         assert format_rows({"trailingPE": 32.5}, VALUATION_ROWS) == [
             ("Trailing P/E", "32.50")
