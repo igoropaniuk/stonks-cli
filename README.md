@@ -39,14 +39,7 @@ stonks demo # create demo portfolio
 - [Installation](#installation)
 - [Portfolio configuration](#portfolio-configuration)
   - [File structure](#file-structure)
-  - [Ticker symbols and exchange suffixes](#ticker-symbols-and-exchange-suffixes)
-  - [Americas](#americas)
-  - [Canada](#canada)
-  - [Europe](#europe)
-  - [Asia-Pacific](#asia-pacific)
-  - [Cryptocurrency](#cryptocurrency)
-  - [Bonds](#bonds)
-  - [Examples](#examples)
+  - [Ticker symbols](#ticker-symbols)
 - [Usage](#usage)
   - [Quick snapshot (stdout)](#quick-snapshot-stdout)
   - [JSON output](#json-output)
@@ -182,7 +175,7 @@ Both can also be set with `stonks set name` and `stonks set base-currency`.
 | `currency`    | string       | no       | ISO 4217 code; defaults to `USD`                                     |
 | `asset_type`  | string       | no       | Asset class: `equity`, `crypto`, `etf`, `bond`, `commodity`, `forex` |
 | `external_id` | string       | no       | Provider-specific ID used for price lookup                           |
-| `bond`        | mapping      | no       | Bond terms; see [Bonds](#bonds)                                      |
+| `bond`        | mapping      | no       | Bond terms; see [docs/bonds.md](docs/bonds.md)                       |
 
 **Cash** fields:
 
@@ -208,169 +201,12 @@ watchlist row to open the detail screen.
 > `remove`, `add-cash`, `remove-cash`, `watchlist`, and `set` commands, so
 > you only need to create it manually if you prefer to seed your data by hand.
 
-### Ticker symbols and exchange suffixes
+### Ticker symbols
 
-Yahoo Finance uses a dot-suffix convention to identify non-US exchanges.
-Append the appropriate suffix to the base ticker symbol.
-
-### Americas
-
-| Suffix   | Exchange                    | Country   |
-| -------- | --------------------------- | --------- |
-| *(none)* | NYSE / NASDAQ / AMEX        | USA       |
-| `.SA`    | B3 (São Paulo)              | Brazil    |
-| `.BA`    | Buenos Aires Stock Exchange | Argentina |
-| `.MX`    | Bolsa Mexicana de Valores   | Mexico    |
-| `.SN`    | Santiago Stock Exchange     | Chile     |
-| `.LIM`   | Lima Stock Exchange         | Peru      |
-
-### Canada
-
-| Suffix | Exchange               | Country |
-| ------ | ---------------------- | ------- |
-| `.TO`  | Toronto Stock Exchange | Canada  |
-| `.V`   | TSX Venture Exchange   | Canada  |
-
-### Europe
-
-| Suffix | Exchange                 | Country     |
-| ------ | ------------------------ | ----------- |
-| `.L`   | London Stock Exchange    | UK          |
-| `.PA`  | Euronext Paris           | France      |
-| `.AS`  | Euronext Amsterdam       | Netherlands |
-| `.BR`  | Euronext Brussels        | Belgium     |
-| `.LS`  | Euronext Lisbon          | Portugal    |
-| `.MI`  | Borsa Italiana           | Italy       |
-| `.DE`  | XETRA                    | Germany     |
-| `.F`   | Frankfurt Stock Exchange | Germany     |
-| `.SW`  | SIX Swiss Exchange       | Switzerland |
-| `.ST`  | Nasdaq Stockholm         | Sweden      |
-| `.HE`  | Nasdaq Helsinki          | Finland     |
-| `.CO`  | Nasdaq Copenhagen        | Denmark     |
-| `.OL`  | Oslo Børs                | Norway      |
-| `.WA`  | Warsaw Stock Exchange    | Poland      |
-| `.AT`  | Athens Stock Exchange    | Greece      |
-
-> Yahoo quotes London tickers in pence (`GBp`). stonks-cli converts those
-> prices to pounds, so enter `avg_cost` in pounds and set `currency: GBP`.
-> The same applies to Johannesburg (`ZAc`, cents) and Tel Aviv (`ILA`,
-> agorot) quotes.
-
-### Asia-Pacific
-
-| Suffix | Exchange                       | Country     |
-| ------ | ------------------------------ | ----------- |
-| `.AX`  | Australian Securities Exchange | Australia   |
-| `.NZ`  | New Zealand Exchange           | New Zealand |
-| `.HK`  | Hong Kong Stock Exchange       | Hong Kong   |
-| `.T`   | Tokyo Stock Exchange           | Japan       |
-| `.KS`  | Korea Exchange (KOSPI)         | South Korea |
-| `.KQ`  | KOSDAQ                         | South Korea |
-| `.TW`  | Taiwan Stock Exchange          | Taiwan      |
-| `.TWO` | Taiwan OTC                     | Taiwan      |
-| `.SS`  | Shanghai Stock Exchange        | China       |
-| `.SZ`  | Shenzhen Stock Exchange        | China       |
-| `.NS`  | National Stock Exchange        | India       |
-| `.BO`  | Bombay Stock Exchange          | India       |
-| `.JK`  | Indonesia Stock Exchange       | Indonesia   |
-| `.SI`  | Singapore Exchange             | Singapore   |
-| `.KL`  | Bursa Malaysia                 | Malaysia    |
-| `.BK`  | Stock Exchange of Thailand     | Thailand    |
-| `.VN`  | Ho Chi Minh Stock Exchange     | Vietnam     |
-
-### Cryptocurrency
-
-Crypto symbols follow Yahoo Finance's `BASE-QUOTE` convention (e.g. `BTC-USD`).
-Prices are fetched from the **CoinGecko public API** instead of Yahoo Finance.
-No API key is required; set `COINGECKO_DEMO_API_KEY` in your environment to
-use a Demo key for higher rate limits.
-
-Set `asset_type: crypto` and provide an `external_id` (the CoinGecko coin ID)
-for each crypto position or watchlist item. The `external_id` disambiguates
-symbols that map to multiple coins and avoids a runtime search API call.
-
-| Name      | Yahoo Finance symbol | CoinGecko `external_id` |
-| --------- | -------------------- | ----------------------- |
-| Bitcoin   | `BTC-USD`            | `bitcoin`               |
-| Ethereum  | `ETH-USD`            | `ethereum`              |
-| Solana    | `SOL-USD`            | `solana`                |
-| Cardano   | `ADA-USD`            | `cardano`               |
-| Dogecoin  | `DOGE-USD`           | `dogecoin`              |
-| Polygon   | `MATIC-USD`          | `matic-network`         |
-| Chainlink | `LINK-USD`           | `chainlink`             |
-| Uniswap   | `UNI-USD`            | `uniswap`               |
-
-If `external_id` is omitted, stonks-cli resolves the coin automatically using
-a bundled symbol map (11 000+ entries) and falls back to the CoinGecko
-`/search` endpoint for ambiguous symbols, ranked by market cap.
-
-### Bonds
-
-Add a `bond` block to a position to track an individual bond. `quantity` is
-the number of bonds and `avg_cost` is the clean purchase price in percent of
-par, as brokers quote it.
-
-```yaml
-portfolio:
-  positions:
-    - symbol: UST5.0SEP31        # any unique label
-      quantity: 15               # number of bonds
-      avg_cost: 100.47           # clean price, percent of par
-      currency: USD
-      bond:
-        maturity: 2031-09-30
-        coupon: 5.0              # annual rate, percent
-        cusip: 91282CRN3         # enables automatic Treasury pricing
-        # face_value: 1000       # par per bond (default 1000)
-        # frequency: 2           # coupons per year: 1, 2, 4 or 12 (default 2)
-        # price: 100.47          # manual clean price; overrides fetched prices
-```
-
-| Field        | Type   | Required | Description                                              |
-| ------------ | ------ | -------- | -------------------------------------------------------- |
-| `maturity`   | date   | yes      | Maturity date, `YYYY-MM-DD`                              |
-| `coupon`     | float  | yes      | Annual coupon rate in percent (`0` for zero-coupon)      |
-| `face_value` | float  | no       | Par amount of one bond; defaults to `1000`               |
-| `frequency`  | int    | no       | Coupons per year: `1`, `2`, `4` or `12`; defaults to `2` |
-| `cusip`      | string | no       | Nine-character CUSIP                                     |
-| `price`      | float  | no       | Manual clean price in percent of par                     |
-
-Each bond is priced from the first source that works. The Exchange column
-shows which one was used.
-
-| Source                                                         | Label       | Applies to                              |
-| -------------------------------------------------------------- | ----------- | --------------------------------------- |
-| Manual `price` from the YAML                                   | `Manual`    | Any bond                                |
-| [Treasury FedInvest][fedinvest] end-of-day price for the CUSIP | `UST`       | U.S. Treasuries (CUSIP starting `912`)  |
-| Model price from the [Treasury par yield curve][par-curve]     | `UST model` | U.S. Treasuries not listed by FedInvest |
-
-Both Treasury sources publish once a day, so prices are fetched at most once
-an hour. FedInvest posts the current day's prices after about 1 p.m. Eastern;
-until then the previous business day's price is shown. Bonds that are not
-U.S. Treasuries need a manual `price`.
-
-Market value is the clean value plus accrued interest, which is what the
-position would fetch if sold. Unrealized P&L uses the clean price only, so
-accrued interest is not counted as a gain. Bonds are left out of backtests,
-since there is no price history for individual bonds.
-
-[fedinvest]: https://www.treasurydirect.gov/GA-FI/FedInvest/todaySecurityPriceDate
-[par-curve]: https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve
-
-> Bond ETFs such as `TLT` are ordinary tickers. Add them without a `bond`
-> block; `asset_type: bond` on its own is just a label.
-
-### Examples
-
-| Symbol      | Instrument                |
-| ----------- | ------------------------- |
-| `AAPL`      | Apple (NASDAQ)            |
-| `ASML.AS`   | ASML (Euronext Amsterdam) |
-| `7203.T`    | Toyota (Tokyo SE)         |
-| `HSBA.L`    | HSBC (London SE)          |
-| `005930.KS` | Samsung (KOSPI)           |
-| `BTC-USD`   | Bitcoin / USD             |
-| `ETH-USD`   | Ethereum / USD            |
+Symbols are Yahoo Finance tickers, such as `AAPL`, `ASML.AS` (Euronext
+Amsterdam), `7203.T` (Tokyo) or `BTC-USD`. See
+[docs/symbols.md](docs/symbols.md) for every exchange suffix and for crypto,
+and [docs/bonds.md](docs/bonds.md) for individual bonds.
 
 ---
 
@@ -822,7 +658,7 @@ view. Press **Escape** or **Q** to return to the dashboard.
 
 On a bond row, **Enter** or **f** opens a bond view instead. It shows the
 terms, the price source, the yield to maturity, and the clean value, accrued
-interest and market value. See [Bonds](#bonds).
+interest and market value. See [docs/bonds.md](docs/bonds.md).
 
 The detail screen displays:
 
