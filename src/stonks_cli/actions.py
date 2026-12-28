@@ -39,6 +39,10 @@ _AddFormFactory = Callable[[], Any]
 _ActiveSelection = tuple[Portfolio, int, str, RowMeta]
 _ScreenCallback = Callable[[Any], None]
 
+# Actions that change a portfolio; disabled in read-only mode.
+_EDIT_ACTIONS = frozenset({"add", "edit", "remove"})
+_READ_ONLY_MSG = "Read-only mode: changes are not saved."
+
 # The mixin is only ever combined with an App; let the type checker see it
 # as one without changing the runtime MRO.
 if TYPE_CHECKING:
@@ -57,6 +61,7 @@ class PortfolioActionsMixin(_AppBase):
     portfolios: list[Portfolio]
     stores: list[PortfolioStore]
     _snap: MarketSnapshot
+    read_only: bool
 
     if TYPE_CHECKING:
 
@@ -65,6 +70,12 @@ class PortfolioActionsMixin(_AppBase):
         def _populate_tables(self) -> None: ...
 
         def _refresh_prices(self) -> object: ...
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Hide and disable the actions that change a portfolio when read-only."""
+        if self.read_only and action in _EDIT_ACTIONS:
+            return False
+        return super().check_action(action, parameters)
 
     def _get_active_table_and_index(self) -> tuple[DataTable, int] | None:
         """Return the focused DataTable and its portfolio index, or None."""
@@ -98,6 +109,12 @@ class PortfolioActionsMixin(_AppBase):
         """
         if idx >= len(self.stores):
             return True
+        if self.read_only:
+            # The edit actions are disabled, so this is a missed path: keep
+            # the file as it is and say so rather than write it.
+            logger.error("Refusing to save portfolio %d in read-only mode", idx)
+            self._show_error(_READ_ONLY_MSG)
+            return False
         store = self.stores[idx]
         try:
             store.save(self.portfolios[idx])
@@ -121,6 +138,17 @@ class PortfolioActionsMixin(_AppBase):
         p = self.portfolios[idx]
         return p.name or f"Portfolio {idx + 1}"
 
+    def _refuse_edit(self) -> bool:
+        """Return True, with an error shown, when edits are not allowed.
+
+        The mutation callbacks check this before touching the in-memory
+        portfolio, so a path that slips past the disabled keys changes
+        neither the file nor what the dashboard shows.
+        """
+        if self.read_only:
+            self._show_error(_READ_ONLY_MSG)
+        return self.read_only
+
     def _show_mutation_error(self, err: str | None) -> bool:
         """Show *err* and return False, or clear the error bar and return True."""
         if err:
@@ -135,7 +163,7 @@ class PortfolioActionsMixin(_AppBase):
         action: Callable[[Any, Any], str | None],
         result: Any,
     ) -> None:
-        if result is None:
+        if result is None or self._refuse_edit():
             return
         err = action(result, self.portfolios[idx])
         if not self._show_mutation_error(err):
@@ -173,7 +201,7 @@ class PortfolioActionsMixin(_AppBase):
         identifier: str,
         confirmed: bool | None,
     ) -> None:
-        if not confirmed:
+        if not confirmed or self._refuse_edit():
             return
         app_actions.remove_selected_item(portfolio, kind, identifier)
         self._save_and_refresh(idx)
@@ -246,7 +274,7 @@ class PortfolioActionsMixin(_AppBase):
         cash_pos: CashPosition,
         result: CashResult | None,
     ) -> None:
-        if result is None:
+        if result is None or self._refuse_edit():
             return
         err = app_actions.edit_cash(portfolio, cash_pos, result)
         if not self._show_mutation_error(err):
@@ -260,7 +288,7 @@ class PortfolioActionsMixin(_AppBase):
         old_item: WatchlistItem,
         result: WatchResult | None,
     ) -> None:
-        if result is None:
+        if result is None or self._refuse_edit():
             return
         err = app_actions.edit_watch(portfolio, old_item, result)
         if not self._show_mutation_error(err):
@@ -274,7 +302,7 @@ class PortfolioActionsMixin(_AppBase):
         pos: Position,
         result: EquityResult | None,
     ) -> None:
-        if result is None:
+        if result is None or self._refuse_edit():
             return
         err = app_actions.edit_position(portfolio, pos, result)
         if not self._show_mutation_error(err):

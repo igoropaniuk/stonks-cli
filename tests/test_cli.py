@@ -271,6 +271,14 @@ class TestDashboard:
         assert kwargs["refresh_interval"] == 10.0
 
     @patch("stonks_cli.main.PortfolioApp")
+    def test_dashboard_read_only(self, mock_app_cls, runner, portfolio_file):
+        invoke(runner, portfolio_file, "dashboard")
+        assert mock_app_cls.call_args.kwargs["read_only"] is False
+
+        invoke(runner, portfolio_file, "dashboard", "--read-only")
+        assert mock_app_cls.call_args.kwargs["read_only"] is True
+
+    @patch("stonks_cli.main.PortfolioApp")
     def test_dashboard_shows_with_only_cash(self, mock_app_cls, runner, portfolio_file):
         invoke(runner, portfolio_file, "add-cash", "USD", "5000")
 
