@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stonks serve` shows the dashboard in a web browser (the `serve` extra:
   `pipx install 'stonks-cli[serve]'`). It is read-only unless started with
   `--allow-edits` and listens on `127.0.0.1` unless given `--host`; it has
-  no authentication, so a reverse proxy adds it. News links open in the
+  no authentication, so a reverse proxy adds it, but it only answers its
+  own page, so other websites cannot read it. News links open in the
   browser.
 - `stonks dashboard --read-only` opens the dashboard for viewing only:
   adding, editing and removing are disabled and the portfolio files are

@@ -45,6 +45,9 @@ Open the printed address in a browser.
   the dashboard runs with `--read-only` unless you pass `--allow-edits`.
 - **This machine only.** It listens on `127.0.0.1`, so nothing else on the
   network can reach it. Any other `--host` prints a warning.
+- **Its own page only.** Requests must name the server in their `Host`
+  header and the WebSocket must come from the dashboard page, so another
+  website open in your browser cannot read the dashboard.
 
 To reach it from another machine, put a reverse proxy in front that adds a
 password and TLS, and keep `serve` on `127.0.0.1`. With
@@ -67,6 +70,20 @@ stonks serve --public-url https://stonks.example.com
 `--public-url` tells the page where to open its WebSocket; without it, the
 browser would try `127.0.0.1`. nginx works too, as long as it forwards the
 WebSocket upgrade headers on `/ws`.
+
+## From a phone on your network
+
+For a quick look from another device on a trusted home network, listen on
+every address and tell `serve` the address the phone uses:
+
+```bash
+stonks serve --host 0.0.0.0 --public-url http://192.168.1.20:8000
+```
+
+Use your computer's own address in place of `192.168.1.20`. `--public-url`
+is required with `0.0.0.0`: without it the page would send the browser to
+`0.0.0.0`, and it would show an empty dashboard. Anyone on the network can
+open it, so keep it read-only.
 
 ## How it works
 
