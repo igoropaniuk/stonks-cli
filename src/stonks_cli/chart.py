@@ -7,7 +7,6 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-import yfinance as yf
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -16,9 +15,10 @@ from textual.timer import Timer
 from textual.widgets import Footer, Label, Static
 from textual_plotext import PlotextPlot
 
+from stonks_cli import yahoo
 from stonks_cli.helpers import ThreadGuardMixin
 from stonks_cli.helpers import nice_yticks as _nice_yticks
-from stonks_cli.yf_session import yf_session
+from stonks_cli.quote import valid_price
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +119,7 @@ def _fetch_candles(
     end: str | None = None,
 ) -> _CandleData:
     """Fetch OHLCV candle data from yfinance."""
-    ticker = yf.Ticker(symbol, session=yf_session())
+    ticker = yahoo.ticker(symbol)
     if start and end:
         hist = ticker.history(start=start, end=end, interval=interval)
     else:
@@ -154,8 +154,8 @@ def _fetch_bid_ask(symbol: str) -> tuple[float | None, float | None]:
     Returns (bid, ask), either of which may be None.
     """
     try:
-        info = yf.Ticker(symbol, session=yf_session()).info
-        return info.get("bid"), info.get("ask")
+        info = yahoo.info(symbol)
+        return valid_price(info.get("bid")), valid_price(info.get("ask"))
     except Exception:  # noqa: BLE001
         logger.debug("Failed to fetch bid/ask for %s", symbol)
         return None, None

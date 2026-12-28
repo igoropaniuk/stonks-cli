@@ -5,9 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-import yfinance as yf
-
-from stonks_cli.yf_session import yf_session
+from stonks_cli import yahoo
 
 logger = logging.getLogger(__name__)
 
@@ -108,18 +106,7 @@ class NewsFetcher:
         mention the query text, so keep the ones Yahoo tags with *symbol*.
         Raises if the request fails; :meth:`fetch` decides what to report.
         """
-        raw_list = (
-            yf.Search(
-                symbol,
-                max_results=0,
-                news_count=self._SEARCH_NEWS_COUNT,
-                lists_count=0,
-                include_cb=False,
-                recommended=0,
-                session=yf_session(),
-            ).news
-            or []
-        )
+        raw_list = yahoo.search_news(symbol, self._SEARCH_NEWS_COUNT)
         return [
             self._parse_search_item(raw)
             for raw in raw_list
@@ -128,10 +115,7 @@ class NewsFetcher:
 
     def _ticker_news(self, symbol: str) -> list["NewsItem | None"]:
         """Return ``Ticker.news`` parsed; raises if the request fails."""
-        return [
-            self._parse_item(raw)
-            for raw in yf.Ticker(symbol, session=yf_session()).news or []
-        ]
+        return [self._parse_item(raw) for raw in yahoo.ticker_news(symbol)]
 
     def fetch(self, symbol: str, limit: int | None = None) -> list["NewsItem"]:
         limit = self._MAX_ITEMS if limit is None else limit

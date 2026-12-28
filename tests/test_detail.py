@@ -781,7 +781,7 @@ class TestFetchStockDetail:
     @pytest.fixture(autouse=True)
     def _mock_yf(self):
         with (
-            patch("stonks_cli.stock_detail.yf.Ticker") as mock_cls,
+            patch("stonks_cli.yahoo.yf.Ticker") as mock_cls,
             patch("stonks_cli.stock_detail._calc_performance", return_value={}),
         ):
             self.mock_ticker_cls = mock_cls
