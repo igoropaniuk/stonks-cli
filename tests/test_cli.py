@@ -1434,3 +1434,38 @@ class TestFormatShowTable:
         tsla = next(line for line in table.splitlines() if line.startswith("TSLA"))
         # Same "--" as the dashboard for columns a watchlist row lacks.
         assert tsla.split()[2:4] == ["--", "--"]
+
+
+class TestAddValidation:
+    """Regression: `stonks add` set the currency and asset type after the
+    model's checks had run, so bad values reached the portfolio file."""
+
+    def test_blank_currency_is_rejected(self, runner, portfolio_file):
+        result = invoke(
+            runner, portfolio_file, "add", "ZZZ", "1", "10", "--currency", " "
+        )
+        assert result.exit_code != 0
+        assert "Currency cannot be empty" in result.output
+        # The file is still loadable.
+        assert invoke(runner, portfolio_file, "show").exit_code == 0
+
+    def test_asset_type_is_lowercased(self, runner, portfolio_file):
+        invoke(
+            runner,
+            portfolio_file,
+            "add",
+            "BTC-USD",
+            "1",
+            "10",
+            "--asset-type",
+            "Crypto",
+        )
+        pos = PortfolioStore(path=portfolio_file).load().get_position("BTC-USD")
+        assert pos is not None
+        assert pos.asset_type == "crypto"
+
+    def test_watchlist_add_tags_crypto(self, runner, portfolio_file):
+        invoke(runner, portfolio_file, "watchlist", "add", "ETH-USD")
+        item = PortfolioStore(path=portfolio_file).load().get_watch("ETH-USD")
+        assert item is not None
+        assert item.asset_type == "crypto"

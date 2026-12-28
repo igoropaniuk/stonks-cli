@@ -365,7 +365,7 @@ class PortfolioActionsMixin(_AppBase):
     def _dispatch_edit_watch(
         self, portfolio: Portfolio, idx: int, pname: str, identifier: str
     ) -> None:
-        old_item = app_actions.watch_item(portfolio, identifier)
+        old_item = portfolio.get_watch(identifier)
         if old_item is None:
             logger.warning("Could not find watchlist item %s to edit", identifier)
             return

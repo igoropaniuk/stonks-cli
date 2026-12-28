@@ -113,7 +113,9 @@ stonks -p work add NVDA 2 800.00
 ```
 
 When a symbol is added a second time, the quantity is increased and the
-average cost is recalculated as a weighted average automatically.
+average cost is recalculated as a weighted average automatically. The
+currency stays as it was; `--asset-type` and `--external-id` replace the
+stored values only when given. The dashboard's add form works the same way.
 
 ## Remove a position
 
@@ -148,8 +150,9 @@ in the total portfolio value converted to the base currency.
 # Track a symbol without holding a position
 stonks watchlist add TSLA
 
-# Crypto: route pricing via CoinGecko and pin the coin ID
-stonks watchlist add LINK-USD --asset-type crypto --external-id chainlink
+# Crypto: a BASE-USD symbol is tagged asset_type: crypto automatically, as
+# with `add`; pin the coin ID when the ticker is ambiguous
+stonks watchlist add LINK-USD --external-id chainlink
 
 # Stop tracking a symbol
 stonks watchlist remove TSLA

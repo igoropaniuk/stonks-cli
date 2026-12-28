@@ -2,18 +2,13 @@
 
 import logging
 
-from stonks_cli import asset_types
+from stonks_cli import portfolio_ops
 from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import BondFields, CashResult, EquityResult, WatchResult
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.portfolio_table import RowKind
 
 logger = logging.getLogger(__name__)
-
-
-def watch_item(portfolio: Portfolio, symbol: str) -> WatchlistItem | None:
-    """Return the watchlist item for *symbol*, or None if absent."""
-    return next((w for w in portfolio.watchlist if w.symbol == symbol), None)
 
 
 def _bond_info(fields: BondFields | None) -> BondInfo | None:
@@ -32,24 +27,20 @@ def _bond_info(fields: BondFields | None) -> BondInfo | None:
 
 def add_equity(result: EquityResult, portfolio: Portfolio) -> str | None:
     """Apply an add-equity form result to *portfolio*; return an error or None."""
-    is_new = portfolio.get_position(result["symbol"]) is None
     try:
-        bond = _bond_info(result.get("bond"))
-        portfolio.add_position(result["symbol"], result["qty"], result["avg_cost"])
+        portfolio_ops.add_position(
+            portfolio,
+            result["symbol"],
+            result["qty"],
+            result["avg_cost"],
+            currency=result["currency"],
+            asset_type=result.get("asset_type"),
+            external_id=result.get("external_id"),
+            bond=_bond_info(result.get("bond")),
+        )
     except ValueError as exc:
         logger.warning("Failed to add equity %s: %s", result["symbol"], exc)
         return str(exc)
-    pos = portfolio.get_position(result["symbol"])
-    if pos:
-        if is_new:
-            pos.currency = result["currency"]
-        pos.asset_type = result.get("asset_type")
-        pos.external_id = result.get("external_id")
-        if bond is not None:
-            pos.bond = bond
-        if pos.bond is not None:
-            # Topping up an existing bond keeps it a bond.
-            pos.asset_type = asset_types.BOND
     return None
 
 
@@ -70,22 +61,16 @@ def add_cash(result: CashResult, portfolio: Portfolio) -> str | None:
 
 def add_watch(result: WatchResult, portfolio: Portfolio) -> str | None:
     """Apply an add-watch form result to *portfolio*; return an error or None."""
-    symbol = result["symbol"]
-    if watch_item(portfolio, symbol) is not None:
-        return f"{symbol} is already in the watchlist"
-
     try:
-        portfolio.watchlist.append(
-            WatchlistItem(
-                symbol,
-                asset_type=result.get("asset_type"),
-                external_id=result.get("external_id"),
-            )
+        portfolio_ops.add_watch(
+            portfolio,
+            result["symbol"],
+            asset_type=result.get("asset_type"),
+            external_id=result.get("external_id"),
         )
     except ValueError as exc:
-        logger.warning("Failed to add watch item %s: %s", symbol, exc)
+        logger.warning("Failed to add watch item %s: %s", result["symbol"], exc)
         return str(exc)
-
     return None
 
 
@@ -116,7 +101,7 @@ def edit_watch(
 ) -> str | None:
     """Edit a watchlist item; return an error or None."""
     new_symbol = result["symbol"]
-    if new_symbol != old_item.symbol and watch_item(portfolio, new_symbol) is not None:
+    if new_symbol != old_item.symbol and portfolio.get_watch(new_symbol) is not None:
         return f"{new_symbol} is already in the watchlist"
     try:
         old_item.update(new_symbol, result.get("asset_type"), result.get("external_id"))
@@ -159,19 +144,18 @@ def remove_selected_item(portfolio: Portfolio, kind: RowKind, identifier: str) -
 def _remove_cash_item(portfolio: Portfolio, identifier: str) -> None:
     cash_pos = portfolio.get_cash(identifier)
     if cash_pos:
-        portfolio.cash.remove(cash_pos)
+        portfolio.remove_cash(cash_pos.currency, cash_pos.amount)
 
 
 def _remove_watch_item(portfolio: Portfolio, identifier: str) -> None:
-    item = watch_item(portfolio, identifier)
-    if item:
-        portfolio.watchlist.remove(item)
+    if portfolio.get_watch(identifier):
+        portfolio.remove_watch(identifier)
 
 
 def _remove_position_item(portfolio: Portfolio, identifier: str) -> None:
     pos = portfolio.get_position(identifier)
     if pos:
-        portfolio.positions.remove(pos)
+        portfolio.remove_position(pos.symbol, pos.quantity)
 
 
 _REMOVE_HANDLERS = {

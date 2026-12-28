@@ -9,9 +9,8 @@ from pathlib import Path
 
 import click
 
-from stonks_cli import __version__
+from stonks_cli import __version__, portfolio_ops
 from stonks_cli.app import DEFAULT_REFRESH_INTERVAL, PortfolioApp
-from stonks_cli.exchanges import is_crypto_symbol
 from stonks_cli.helpers import fmt_qty
 from stonks_cli.log import setup_logging
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
@@ -169,21 +168,15 @@ def add(
     store = _mutable_store(ctx)
 
     def mutate(p: Portfolio) -> None:
-        existing = p.get_position(symbol)
-        p.add_position(symbol, quantity, price)
-        if existing is not None:
-            return  # top-up: keep the existing currency/type/id
-        pos = p.get_position(symbol)
-        assert pos is not None
-        if currency:
-            pos.currency = currency.strip().upper()
-        pos.asset_type = asset_type or ("crypto" if is_crypto_symbol(symbol) else None)
-        if pos.asset_type == "crypto":
-            from stonks_cli.crypto_fetcher import resolve_coin_id
-
-            pos.external_id = external_id or resolve_coin_id(symbol)
-        else:
-            pos.external_id = external_id
+        portfolio_ops.add_position(
+            p,
+            symbol,
+            quantity,
+            price,
+            currency=currency,
+            asset_type=asset_type,
+            external_id=external_id,
+        )
 
     portfolio = _load_mutate_save(store, mutate)
     pos = portfolio.get_position(symbol)
@@ -496,7 +489,10 @@ def watchlist_group() -> None:
     "--asset-type",
     "asset_type",
     default=None,
-    help="Asset class (e.g. 'crypto' to route pricing via CoinGecko).",
+    help=(
+        "Asset class (e.g. 'crypto' to route pricing via CoinGecko).  Symbols "
+        "like BTC-USD are tagged crypto automatically."
+    ),
 )
 @click.option(
     "--external-id",
@@ -513,7 +509,10 @@ def watchlist_add(
 ) -> None:
     """Add SYMBOL to the watchlist."""
     store = _mutable_store(ctx)
-    _load_mutate_save(store, lambda p: p.add_watch(symbol, asset_type, external_id))
+    _load_mutate_save(
+        store,
+        lambda p: portfolio_ops.add_watch(p, symbol, asset_type, external_id),
+    )
     click.echo(f"Added {symbol.upper()} to the watchlist")
 
 
