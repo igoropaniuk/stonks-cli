@@ -15,7 +15,13 @@ from stonks_cli.log import setup_logging
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio
 from stonks_cli.serialize import show_data, to_json
-from stonks_cli.serve import DEFAULT_HOST, DEFAULT_PORT, dashboard_command, is_loopback
+from stonks_cli.serve import (
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    dashboard_command,
+    is_loopback,
+    is_wildcard,
+)
 from stonks_cli.show import format_show_table
 from stonks_cli.storage import (
     PORTFOLIO_CONFIG_DIR,
@@ -295,12 +301,19 @@ def serve(
     in front before listening beyond this machine.
     """
     try:
-        from textual_serve.server import Server
+        from stonks_cli.serve_server import StonksServer
     except ImportError as exc:
         raise click.ClickException(
             "stonks serve needs textual-serve: "
             "pipx install 'stonks-cli[serve]' (or pip install 'stonks-cli[serve]')"
         ) from exc
+    if public_url is None and is_wildcard(host):
+        # The page would send browsers to ws://0.0.0.0, which no browser
+        # can reach, and the Host check needs the name they use.
+        raise click.UsageError(
+            f"--host {host} listens on every address; pass the one browsers "
+            "use, e.g. --public-url http://192.168.1.20:8000"
+        )
     stores: list[PortfolioStore] = ctx.obj["stores"]
     # Fail here, in the terminal, rather than in every browser tab.
     try:
@@ -319,9 +332,7 @@ def serve(
         read_only=not allow_edits,
         log_level=ctx.obj["log_level"],
     )
-    server = Server(
-        command, host=host, port=port, title="Stonks", public_url=public_url
-    )
+    server = StonksServer(command, host=host, port=port, public_url=public_url)
     try:
         server.serve()
     except OSError as exc:
