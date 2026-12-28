@@ -3,16 +3,19 @@
 import logging
 from dataclasses import dataclass, field
 
-import httpx
-
 from stonks_cli.bond_fetcher import BondPriceFetcher
 from stonks_cli.bonds import BondInfo
 from stonks_cli.crypto_fetcher import CryptoFetcher
-from stonks_cli.exchanges import quote_price_divisor
-from stonks_cli.fetcher import PriceFetcher, QuoteInfo
+from stonks_cli.fetcher import PriceFetcher
 from stonks_cli.market_session import Session
 from stonks_cli.models import Portfolio
 from stonks_cli.quote import NO_QUOTE, Quote
+from stonks_cli.quote_sources import (
+    BondQuotes,
+    CoinGeckoQuotes,
+    YahooQuotes,
+    fetch_quotes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,16 +70,6 @@ class MarketSnapshot:
         return any(q.price is not None for q in self.quotes.values())
 
 
-@dataclass
-class _Fields:
-    """Per-field maps filled while fetching, turned into quotes at the end."""
-
-    prices: dict[str, float] = field(default_factory=dict)
-    sessions: dict[str, str] = field(default_factory=dict)
-    exchange_codes: dict[str, str] = field(default_factory=dict)
-    prev_closes: dict[str, float] = field(default_factory=dict)
-
-
 def _collect_bonds(portfolios: list[Portfolio]) -> dict[str, BondInfo]:
     """Return bond terms keyed by symbol; the first portfolio listing it wins."""
     bonds: dict[str, BondInfo] = {}
@@ -101,78 +94,6 @@ def _collect_asset_symbols(
     return asset_types, external_ids
 
 
-def _fetch_equity_data(
-    fetcher: PriceFetcher,
-    equity_symbols: list[str],
-) -> tuple[dict[str, float], dict[str, str], dict[str, float]]:
-    """Return prices, sessions, and previous closes for equity symbols."""
-    equity = fetcher.fetch_best_equity_prices(equity_symbols)
-    prices = {sym: price for sym, (price, _) in equity.items()}
-    sessions = {sym: sess for sym, (_, sess) in equity.items()}
-    prev_closes = fetcher.fetch_previous_closes(equity_symbols)
-    return prices, sessions, prev_closes
-
-
-def _fetch_crypto_data(
-    fetcher: PriceFetcher,
-    crypto_symbols: list[str],
-    external_ids: dict[str, str],
-) -> tuple[dict[str, float], dict[str, str], dict[str, float]]:
-    """Return prices, sessions, and previous closes for crypto symbols.
-
-    Tries CoinGecko first.  Any symbol CoinGecko could not price -- whether
-    the request raised, was swallowed and logged inside ``CryptoFetcher``
-    (rate limit, unknown coin), or simply came back empty -- is then looked
-    up on yfinance, which lists the major ``BASE-USD`` pairs.  The fallback
-    is per symbol, so one failing coin never hides the others.
-    """
-    prices: dict[str, float] = {}
-    prev_closes: dict[str, float] = {}
-    try:
-        prices, prev_closes = CryptoFetcher().fetch_prices_and_changes(
-            crypto_symbols, external_ids=external_ids
-        )
-    except (httpx.HTTPStatusError, httpx.RequestError) as exc:
-        logger.warning("CoinGecko fetch failed (%s); trying yfinance.", exc)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Unexpected error during CoinGecko fetch: %s", exc, exc_info=True)
-
-    missing = [sym for sym in crypto_symbols if sym not in prices]
-    if missing:
-        logger.info("No CoinGecko price for %s; trying yfinance.", ", ".join(missing))
-        yf_prices = fetcher.fetch_prices(missing)
-        prices.update(yf_prices)
-        found = [sym for sym in missing if sym in yf_prices]
-        if found:
-            prev_closes.update(fetcher.fetch_previous_closes(found))
-
-    sessions: dict[str, str] = {sym: Session.REGULAR for sym in prices}
-    return prices, sessions, prev_closes
-
-
-def _apply_quote_info(fields: _Fields, quote_info: dict[str, QuoteInfo]) -> None:
-    """Record exchange codes and convert minor-unit quotes to the major unit.
-
-    LSE tickers are quoted in pence, Johannesburg in cents and Tel Aviv in
-    agorot.  Positions and cost bases are kept in pounds, rand and shekels,
-    so prices and previous closes for those tickers are divided by 100 here,
-    before any valuation happens.
-    """
-    for symbol, info in quote_info.items():
-        if info.exchange:
-            fields.exchange_codes[symbol] = info.exchange
-        divisor = quote_price_divisor(info.currency)
-        if divisor == 1.0:
-            continue
-        logger.debug(
-            "Scaling %s from %s to major unit (/%g)", symbol, info.currency, divisor
-        )
-        if symbol in fields.prices:
-            fields.prices[symbol] /= divisor
-        if symbol in fields.prev_closes:
-            fields.prev_closes[symbol] /= divisor
-
-
 def _fetch_forex_data(
     fetcher: PriceFetcher,
     portfolios: list[Portfolio],
@@ -191,45 +112,35 @@ def _fetch_forex_data(
 def build_market_snapshot(portfolios: list[Portfolio]) -> MarketSnapshot:
     """Fetch all market data required to display the given portfolios.
 
-    Equity prices are sourced from yfinance (3-tier: extended -> daily batch
-    -> individual).  Crypto prices are sourced from CoinGecko with a yfinance
-    fallback.  Bond prices come from :class:`BondPriceFetcher` (manual price,
-    Treasury FedInvest, or a yield-curve model).  Sessions for batch/single
-    fallbacks are derived via ``current_session()`` rather than being
-    hardcoded.
+    Each asset type has a chain of :mod:`~stonks_cli.quote_sources`, tried
+    in order per symbol: stocks come from yfinance (extended hours, then
+    the daily batch, then one symbol at a time), crypto from CoinGecko and
+    then yfinance, and bonds from :class:`BondPriceFetcher` (manual price,
+    Treasury FedInvest, or a yield-curve model).
     """
     fetcher = PriceFetcher()
-    fields = _Fields()
-
     bonds = _collect_bonds(portfolios)
     asset_types, external_ids = _collect_asset_symbols(portfolios)
     all_symbols = [s for s in asset_types if s not in bonds]
     crypto_symbols = [s for s in all_symbols if asset_types.get(s) == "crypto"]
     equity_symbols = [s for s in all_symbols if s not in crypto_symbols]
 
-    eq_prices, eq_sessions, eq_prev = _fetch_equity_data(fetcher, equity_symbols)
-    fields.prices.update(eq_prices)
-    fields.sessions.update(eq_sessions)
-    fields.prev_closes.update(eq_prev)
-
-    _apply_quote_info(fields, fetcher.fetch_quote_info(all_symbols))
-
+    quotes = fetch_quotes(equity_symbols, [YahooQuotes(fetcher)])
     if crypto_symbols:
-        cr_prices, cr_sessions, cr_prev = _fetch_crypto_data(
-            fetcher, crypto_symbols, external_ids
+        quotes.update(
+            fetch_quotes(
+                crypto_symbols,
+                [
+                    CoinGeckoQuotes(CryptoFetcher(), external_ids),
+                    YahooQuotes(fetcher, extended_hours=False),
+                ],
+            )
         )
-        fields.prices.update(cr_prices)
-        fields.sessions.update(cr_sessions)
-        fields.prev_closes.update(cr_prev)
-
-    snap = MarketSnapshot.from_maps(
-        prices=fields.prices,
-        sessions=fields.sessions,
-        prev_closes=fields.prev_closes,
-        exchange_codes=fields.exchange_codes,
-        forex_rates=_fetch_forex_data(fetcher, portfolios),
-    )
     if bonds:
         # A bond that no source could price gets no quote at all.
-        snap.quotes.update(BondPriceFetcher().fetch_quotes(bonds))
-    return snap
+        quotes.update(
+            fetch_quotes(list(bonds), [BondQuotes(BondPriceFetcher(), bonds)])
+        )
+    return MarketSnapshot(
+        quotes=quotes, forex_rates=_fetch_forex_data(fetcher, portfolios)
+    )
