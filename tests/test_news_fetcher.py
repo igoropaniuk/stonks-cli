@@ -419,6 +419,29 @@ class TestFetch:
         assert items == []
         assert "News search for AAPL failed" in caplog.text
 
+    @pytest.mark.parametrize(
+        ("level", "traceback"), [(logging.WARNING, False), (logging.DEBUG, True)]
+    )
+    def test_failures_log_one_line_unless_debugging(
+        self, search, caplog, level, traceback
+    ):
+        """A flaky connection logged a 30-line traceback per symbol per
+        refresh; the reason alone is enough outside DEBUG."""
+        search.side_effect = RuntimeError("search down")
+        with patch("yfinance.Ticker") as mock_ticker_cls:
+            type(mock_ticker_cls.return_value).news = PropertyMock(
+                side_effect=RuntimeError("ticker down")
+            )
+            with (
+                caplog.at_level(level, logger="stonks_cli.news_fetcher"),
+                pytest.raises(RuntimeError),
+            ):
+                NewsFetcher().fetch("AAPL")
+        messages = [r.getMessage() for r in caplog.records]
+        assert "Ticker news for AAPL failed: ticker down" in messages
+        assert "News search for AAPL failed: search down" in messages
+        assert all(bool(r.exc_info) is traceback for r in caplog.records)
+
 
 class TestParseSearchItem:
     def test_parses_fields(self):

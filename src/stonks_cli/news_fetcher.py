@@ -142,7 +142,12 @@ class NewsFetcher:
         except Exception as exc:
             # Must not hide the search fallback: when Yahoo broke the ticker
             # news endpoint, yfinance raised on every call.
-            logger.warning("Ticker news for %s failed", symbol, exc_info=True)
+            logger.warning(
+                "Ticker news for %s failed: %s",
+                symbol,
+                exc,
+                exc_info=logger.isEnabledFor(logging.DEBUG),
+            )
             parsed, ticker_error = [], exc
         # Decide on the fallback after the age cutoff: ticker news holding
         # only stale articles would otherwise hide fresh search results.
@@ -150,8 +155,13 @@ class NewsFetcher:
         if not items:
             try:
                 parsed = self._search_news(symbol)
-            except Exception:
-                logger.warning("News search for %s failed", symbol, exc_info=True)
+            except Exception as exc:
+                logger.warning(
+                    "News search for %s failed: %s",
+                    symbol,
+                    exc,
+                    exc_info=logger.isEnabledFor(logging.DEBUG),
+                )
                 if ticker_error is not None:
                     # Both requests failed: report it instead of "no news".
                     raise ticker_error from None
