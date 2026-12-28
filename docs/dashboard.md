@@ -27,7 +27,9 @@ every 60 seconds; `stonks dashboard --refresh 30` changes that.
 
 Press `c` to switch to the wide view, which adds three columns. They are
 left out by default because twelve columns do not fit a 120-column
-terminal; `stonks show --wide` prints them too.
+terminal; `stonks show --wide` prints them too. Columns are never cut
+short: when they do not fit, scroll the table sideways. The columns of
+stacked portfolios share their widths, so they stay aligned.
 
 | Column     | Description                                                        |
 | ---------- | ------------------------------------------------------------------ |
