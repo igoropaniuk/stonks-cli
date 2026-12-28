@@ -21,7 +21,7 @@ def _fetcher(quote_info: dict[str, QuoteInfo] | None = None) -> MagicMock:
 
 
 def _run(portfolio: Portfolio, close: pd.DataFrame | None, **kw) -> PortfolioHistory:
-    with patch("stonks_cli.history.yf_download_close", return_value=close) as dl:
+    with patch("stonks_cli.history.download_close", return_value=close) as dl:
         result = fetch_portfolio_history(portfolio, "1y", fetcher=_fetcher(**kw))
     dl.assert_called_once()
     return result

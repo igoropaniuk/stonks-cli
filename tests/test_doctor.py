@@ -32,10 +32,10 @@ def test_priced_bond_passes_without_yfinance(capsys):
     fetcher = _bond_fetcher({"UST5.0SEP31": quote})
     with (
         patch("stonks_cli.bond_fetcher.BondPriceFetcher", return_value=fetcher),
-        patch("stonks_cli.doctor.yf") as yf,
+        patch("stonks_cli.doctor.yahoo") as yahoo,
     ):
         assert check_symbols([BOND]) is True
-    yf.Ticker.assert_not_called()
+    yahoo.last_price.assert_not_called()
     out = capsys.readouterr().out
     assert "UST5.0SEP31" in out
     assert "99.7500 (UST)" in out

@@ -13,11 +13,9 @@ from stonks_cli.models import Portfolio, Position, WatchlistItem, collect_all_it
 from stonks_cli.storage import PortfolioStore
 
 try:
-    import yfinance as yf
-
-    from stonks_cli.fetcher import yf_last_close
+    from stonks_cli import yahoo
 except ImportError:
-    yf = None  # type: ignore[assignment]
+    yahoo = None  # type: ignore[assignment]
 
 _MIN_PYTHON = (3, 11)
 
@@ -58,7 +56,7 @@ def _fail(label: str, detail: str = "") -> None:
 
 def _yf_last_price(symbol: str) -> float:
     """Return the latest price of *symbol* from Yahoo, or 0.0 if it has none."""
-    return yf_last_close(symbol) or 0.0
+    return yahoo.last_price(symbol) or 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +131,7 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
     # --- Equity symbols via yfinance (parallel) ---
     def _probe_equity(sym: str) -> tuple[str, float | None, str | None]:
         """Return (symbol, price, error_msg)."""
-        if yf is None:
+        if yahoo is None:
             return sym, None, "yfinance not installed"
         try:
             price = _yf_last_price(sym)
@@ -198,7 +196,7 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
 def check_yfinance() -> bool:
     """Verify that yfinance can reach Yahoo Finance."""
     click.echo("\nyfinance")
-    if yf is None:
+    if yahoo is None:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
@@ -292,7 +290,7 @@ def check_version() -> bool:
 def check_forex() -> bool:
     """Fetch a live EUR/USD forex rate via yfinance to validate the forex path."""
     click.echo("\nForex rates")
-    if yf is None:
+    if yahoo is None:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
