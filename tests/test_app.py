@@ -20,7 +20,7 @@ from stonks_cli.forms import (
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
-from stonks_cli.portfolio_table import TABLE_COLUMNS
+from stonks_cli.portfolio_table import TABLE_COLUMNS, pick_columns, visible_columns
 from stonks_cli.quote import Quote
 from stonks_cli.widgets import FooterWithTotal, PortfolioTableWidget
 
@@ -30,7 +30,8 @@ _REAL_REFRESH_NEWS = PortfolioApp.__dict__["_refresh_news"]
 
 USD_RATES = {"USD": {"USD": 1.0}}
 
-_COLS = TABLE_COLUMNS
+# The dashboard opens with the compact columns.
+_COLS = pick_columns(TABLE_COLUMNS, visible_columns(wide=False))
 _COL_LAST = _COLS.index("Last Price")
 _COL_CHG = _COLS.index("Daily Chg")
 _COL_CHG_PCT = _COLS.index("Daily Chg %")
@@ -682,6 +683,77 @@ async def test_sort_by_different_column(portfolio: Portfolio) -> None:
             )
         )
         await pilot.pause()
+        assert str(table.get_cell_at((0, 0))) == "AAPL"
+
+
+def _labels(table: DataTable) -> list[str]:
+    return [str(col.label) for col in table.ordered_columns]
+
+
+@pytest.mark.asyncio
+async def test_c_toggles_the_wide_columns(portfolio: Portfolio) -> None:
+    prices = {"AAPL": 160.0, "NVDA": 90.0}
+    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        table = app.query_one(DataTable)
+        assert _labels(table) == list(_COLS)
+
+        await pilot.press("c")
+        await pilot.pause()
+        assert _labels(table) == list(TABLE_COLUMNS)
+        aapl = [str(c) for c in table.get_row_at(0)]
+        total = [str(c) for c in table.get_row_at(2)]
+        # AAPL: 16 000 of 34 000
+        assert aapl[-3:] == ["+1,000.00", "+6.67%", "47.06%"]
+        assert total[TABLE_COLUMNS.index("Base Value")] == "34,000.00"
+        assert total[TABLE_COLUMNS.index("Mkt Value")] == "--"
+
+        await pilot.press("c")
+        await pilot.pause()
+        assert _labels(table) == list(_COLS)
+        assert _total_cell(table, _COLS.index("Mkt Value")) == "34,000.00"
+
+
+@pytest.mark.asyncio
+async def test_sort_survives_the_column_toggle(portfolio: Portfolio) -> None:
+    prices = {"AAPL": 160.0, "NVDA": 90.0}
+    app = PortfolioApp(portfolios=[portfolio], prices=prices, forex_rates=USD_RATES)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        table = app.query_one(DataTable)
+        widget = app.query_one(PortfolioTableWidget)
+
+        def click(index: int) -> None:
+            key = list(table.columns.keys())[index]
+            table.post_message(
+                DataTable.HeaderSelected(
+                    table, key, index, label=table.columns[key].label
+                )
+            )
+
+        # Unrealized P&L ascending: NVDA (-4 400) before AAPL (+1 000).
+        click(_COL_PNL)
+        await pilot.pause()
+        assert str(table.get_cell_at((0, 0))) == "NVDA"
+
+        await pilot.press("c")
+        await pilot.pause()
+        assert widget.wide
+        assert str(table.get_cell_at((0, 0))) == "NVDA"
+
+        # In the wide view a header index maps to its own column: Weight
+        # ascending puts AAPL (47%) first.
+        click(TABLE_COLUMNS.index("Weight"))
+        await pilot.pause()
+        assert str(table.get_cell_at((0, 0))) == "AAPL"
+
+        # Back to compact: the Weight sort is dropped with its column.
+        await pilot.press("c")
+        await pilot.pause()
+        assert not widget.wide
         assert str(table.get_cell_at((0, 0))) == "AAPL"
 
 

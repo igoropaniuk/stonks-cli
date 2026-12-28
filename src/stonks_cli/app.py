@@ -51,6 +51,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         ("n", "toggle_news", "News"),
         ("g", "chart", "Chart"),
         ("b", "backtest", "Backtest"),
+        ("c", "toggle_columns", "Columns"),
     ]
 
     CSS = """

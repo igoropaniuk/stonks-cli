@@ -417,12 +417,14 @@ class PortfolioTotals:
             position has a daily change (e.g. every market is closed).
         mkt_value: Market value of all positions plus cash balances.
         pnl: Unrealized P&L of all positions.
+        position_cost: Cost basis of all positions, without cash.
     """
 
     cost: float | None
     daily_chg: float | None
     mkt_value: float | None
     pnl: float | None
+    position_cost: float | None = None
 
 
 def portfolio_totals(
@@ -441,6 +443,7 @@ def portfolio_totals(
         rates: Forex conversion rates to base currency, keyed by currency.
     """
     cost: float | None = 0.0
+    position_cost: float | None = 0.0
     pnl: float | None = 0.0
     daily_chg: float | None = 0.0
     any_chg = False
@@ -449,10 +452,12 @@ def portfolio_totals(
         quote = quotes.get(pos.symbol)
         price = quote.price if quote else None
         if rate is None:
-            cost = pnl = daily_chg = None
+            cost = position_cost = pnl = daily_chg = None
             break
         if cost is not None:
             cost += pos.cost_basis() * rate
+        if position_cost is not None:
+            position_cost += pos.cost_basis() * rate
         if quote is None or price is None:
             pnl = daily_chg = None
             continue
@@ -474,6 +479,7 @@ def portfolio_totals(
         daily_chg=daily_chg if any_chg else None,
         mkt_value=portfolio_total(portfolio, quotes, rates),
         pnl=pnl,
+        position_cost=position_cost,
     )
 
 
