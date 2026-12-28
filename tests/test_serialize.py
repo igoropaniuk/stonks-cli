@@ -56,13 +56,18 @@ class TestPortfolioData:
             "daily_change": 10.0,
             "daily_change_pct": pytest.approx(6.6667, rel=1e-4),
             "market_value": 1600.0,
+            "market_value_base": 1600.0,
             "unrealized_pnl": 100.0,
+            "unrealized_pnl_pct": pytest.approx(100.0 / 1500.0 * 100),
+            # Total: 1600 + 240 * 1.1 + 1000 * 1.1 = 2964
+            "weight_pct": pytest.approx(1600.0 / 2964.0 * 100),
         }
 
     def test_position_values_are_in_its_currency(self):
         sap = _rows()["SAP.DE"]
         assert sap["currency"] == "EUR"
         assert sap["market_value"] == 240.0
+        assert sap["market_value_base"] == pytest.approx(264.0)
         # No previous close: unknown, not zero.
         assert sap["daily_change"] is None
 
@@ -103,6 +108,7 @@ class TestPortfolioData:
             "amount": 1000.0,
             "rate": 1.1,
             "market_value": pytest.approx(1100.0),
+            "weight_pct": pytest.approx(1100.0 / 2964.0 * 100),
         }
 
     def test_totals_in_base_currency(self):
@@ -115,6 +121,7 @@ class TestPortfolioData:
             "daily_change": 100.0,
             "daily_change_pct": pytest.approx(100.0 / (2964.0 - 100.0) * 100),
             "unrealized_pnl": pytest.approx(100.0 + 40.0 * 1.1),
+            "unrealized_pnl_pct": pytest.approx(144.0 / 1720.0 * 100),
         }
 
     def test_missing_price_is_null(self):

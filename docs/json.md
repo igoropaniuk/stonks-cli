@@ -28,16 +28,17 @@ The document holds one entry per portfolio:
          "quantity": 10, "avg_cost": 150.0,
          "last_price": 160.0, "session": "regular", "daily_change": 10.0,
          "daily_change_pct": 6.67, "market_value": 1600.0,
-         "unrealized_pnl": 100.0},
+         "market_value_base": 1600.0, "unrealized_pnl": 100.0,
+         "unrealized_pnl_pct": 6.67, "weight_pct": 59.26},
         {"kind": "watchlist", "symbol": "TSLA", "exchange": "NASDAQ",
          "last_price": 240.0, "session": "post", "daily_change": -10.0,
          "daily_change_pct": -4.0},
         {"kind": "cash", "currency": "EUR", "amount": 1000.0, "rate": 1.1,
-         "market_value": 1100.0}
+         "market_value": 1100.0, "weight_pct": 40.74}
       ],
       "totals": {"cost": 2600.0, "market_value": 2700.0,
                  "daily_change": 100.0, "daily_change_pct": 3.85,
-                 "unrealized_pnl": 100.0}
+                 "unrealized_pnl": 100.0, "unrealized_pnl_pct": 6.67}
     }
   ]
 }
@@ -48,6 +49,12 @@ The document holds one entry per portfolio:
 - A position's prices and values are in its `currency`. Cash `market_value`
   and all `totals` are in the portfolio's `base_currency`; `rate` converts
   one unit of the cash currency to it.
+- Every row has the dashboard's wide-view values, whatever the view:
+  `market_value_base` is a position's `market_value` in the base currency,
+  `unrealized_pnl_pct` its P&L in percent of its cost, and `weight_pct` a
+  position's or cash balance's share of the portfolio's total value. The
+  totals' `unrealized_pnl_pct` is measured against the positions' cost,
+  without cash.
 - `price_unit` is `currency`, or `percent_of_par` for a bond. A bond's
   `avg_cost`, `last_price` and `daily_change` are then clean prices in
   percent of its `face_value` (99.0 is 99% of par), and its `market_value`
