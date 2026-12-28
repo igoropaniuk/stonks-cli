@@ -8,7 +8,29 @@ import math
 from dataclasses import dataclass
 
 from stonks_cli.market_session import Session
-from stonks_cli.models import daily_change_abs, daily_change_pct
+
+
+def daily_change_pct(last: float, prev: float | None, session: str) -> float | None:
+    """Return the daily change as a percentage, or None when it cannot be computed.
+
+    Returns None when *prev* is absent/zero or the market session is 'closed'.
+    """
+    if prev is None or prev == 0 or session in (Session.CLOSED, Session.STALE):
+        return None
+    return (last - prev) / prev * 100
+
+
+def daily_change_abs(
+    last: float | None, prev: float | None, session: str
+) -> float | None:
+    """Return the daily change in price units, or None when it cannot be computed.
+
+    Returns None when either price is absent or the market session is
+    'closed' or 'stale'.
+    """
+    if last is None or prev is None or session in (Session.CLOSED, Session.STALE):
+        return None
+    return last - prev
 
 
 def finite(value: object) -> float | None:

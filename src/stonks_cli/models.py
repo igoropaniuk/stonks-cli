@@ -6,7 +6,6 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from stonks_cli.bonds import BondInfo, accrued_interest, clean_value
-from stonks_cli.market_session import Session
 
 if TYPE_CHECKING:
     from stonks_cli.quote import Quote
@@ -382,29 +381,6 @@ def collect_all_items(
                 seen.add(item.symbol)
                 result.append(item)
     return result
-
-
-def daily_change_pct(last: float, prev: float | None, session: str) -> float | None:
-    """Return the daily change as a percentage, or None when it cannot be computed.
-
-    Returns None when *prev* is absent/zero or the market session is 'closed'.
-    """
-    if prev is None or prev == 0 or session in (Session.CLOSED, Session.STALE):
-        return None
-    return (last - prev) / prev * 100
-
-
-def daily_change_abs(
-    last: float | None, prev: float | None, session: str
-) -> float | None:
-    """Return the daily change in price units, or None when it cannot be computed.
-
-    Returns None when either price is absent or the market session is
-    'closed' or 'stale'.
-    """
-    if last is None or prev is None or session in (Session.CLOSED, Session.STALE):
-        return None
-    return last - prev
 
 
 @dataclass
