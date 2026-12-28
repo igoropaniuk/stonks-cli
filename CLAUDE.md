@@ -19,6 +19,7 @@
 
 - Run `make check-all` (ASCII check, ruff format and lint, mypy, pytest).
 - Every bug fix includes a regression test; every feature includes tests
-  and, when user-visible, a README section and a CHANGELOG entry under
+  and, when user-visible, documentation in `docs/` (the README keeps only
+  installation and the quick start) and a CHANGELOG entry under
   `[Unreleased]`.
 - Source and docs are ASCII-only (`make ascii` enforces this).
