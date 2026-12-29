@@ -150,3 +150,24 @@ def test_summary_properties() -> None:
 def test_change_pct_none_when_start_is_zero() -> None:
     h = PortfolioHistory(dates=["a", "b"], values=[0.0, 10.0])
     assert h.change_pct is None
+
+
+def test_resolves_minor_currency_through_usd() -> None:
+    """Regression: history tried only the direct and inverse pairs, so a
+    UAH holding the dashboard valued via USD was skipped in the chart."""
+    p = Portfolio(
+        positions=[Position("ASML.AS", 1, 700.0, currency="EUR")],
+        cash=[CashPosition("UAH", 1000.0)],
+        base_currency="EUR",
+    )
+    close = pd.DataFrame(
+        {
+            "ASML.AS": [800.0, 800.0, 800.0],
+            "UAHUSD=X": [0.025, 0.025, 0.025],
+            "USDEUR=X": [0.9, 0.9, 0.9],
+        },
+        index=_DATES,
+    )
+    h = _run(p, close)
+    assert h.skipped == []
+    assert h.values == pytest.approx([800.0 + 1000.0 * 0.025 * 0.9] * 3)
