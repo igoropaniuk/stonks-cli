@@ -6,6 +6,8 @@ with live market prices.
 
 This guide explains how to set up a development environment, run checks,
 and submit changes.
+For how the code is laid out, which module may import which, and where
+new code goes, see [docs/architecture.md](docs/architecture.md).
 
 ---
 
