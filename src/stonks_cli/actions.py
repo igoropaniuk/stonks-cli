@@ -15,7 +15,6 @@ from textual.css.query import NoMatches
 from textual.widgets import DataTable
 
 from stonks_cli import app_actions
-from stonks_cli.bond_fetcher import BondQuote
 from stonks_cli.detail import StockDetailScreen
 from stonks_cli.dto import BacktestConfig, CashResult, EquityResult, WatchResult
 from stonks_cli.forms import (
@@ -490,10 +489,6 @@ class PortfolioActionsMixin(_AppBase):
             from stonks_cli.bond_detail import BondDetailScreen
 
             quote = self._snap.quote(bond_pos.symbol)
-            self.push_screen(
-                BondDetailScreen(
-                    bond_pos, quote if isinstance(quote, BondQuote) else None
-                )
-            )
+            self.push_screen(BondDetailScreen(bond_pos, quote))
             return
         self.push_screen(StockDetailScreen(meta.symbol))

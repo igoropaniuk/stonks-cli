@@ -1,5 +1,6 @@
 """Domain models for the stonks portfolio tracker."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import date
@@ -440,6 +441,38 @@ class PortfolioTotals:
     pnl: float | None
     position_cost: float | None = None
 
+    @property
+    def chg_pct(self) -> float | None:
+        """Return today's change as a percentage of yesterday's portfolio value.
+
+        Yesterday's value is ``mkt_value - daily_chg``, so cash and positions in
+        closed markets count toward it.  None when either total is unknown or
+        yesterday's value is zero.
+        """
+        if self.daily_chg is None or self.mkt_value is None:
+            return None
+        prev_value = self.mkt_value - self.daily_chg
+        if prev_value == 0:
+            return None
+        return self.daily_chg / prev_value * 100
+
+    @property
+    def pnl_pct(self) -> float | None:
+        """Return the unrealized P&L as a percentage of the positions' cost.
+
+        Cash is left out of the cost, since it has no P&L.  None when either
+        total is unknown or no position has a cost.
+        """
+        if self.pnl is None or not self.position_cost:
+            return None
+        return self.pnl / self.position_cost * 100
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    # An infinite or NaN total (a bad manual bond price) is unknown, not a
+    # value: it would show as inf and make every weight 0 or NaN.
+    return value if value is not None and math.isfinite(value) else None
+
 
 def portfolio_totals(
     portfolio: "Portfolio",
@@ -491,7 +524,7 @@ def portfolio_totals(
     return PortfolioTotals(
         cost=cost,
         daily_chg=daily_chg if any_chg else None,
-        mkt_value=portfolio_total(portfolio, quotes, rates),
+        mkt_value=_finite_or_none(portfolio_total(portfolio, quotes, rates)),
         pnl=pnl,
         position_cost=position_cost,
     )

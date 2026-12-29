@@ -14,14 +14,13 @@ from stonks_cli.models import (
     PortfolioTotals,
     Position,
     WatchlistItem,
+    portfolio_totals,
 )
 from stonks_cli.portfolio_table import (
     TABLE_COLUMNS,
     build_row_data,
     row_cells,
     to_tui_rows,
-    total_chg_pct,
-    total_pnl_pct,
     total_row_cells,
 )
 from tests.helpers import snapshot_from_maps
@@ -230,20 +229,20 @@ def _totals(**kwargs) -> PortfolioTotals:
 class TestTotalChgPct:
     def test_relative_to_previous_value(self):
         # Yesterday's value: 1010 - 10 = 1000 -> +1%
-        assert total_chg_pct(_totals()) == pytest.approx(1.0)
+        assert _totals().chg_pct == pytest.approx(1.0)
 
     def test_negative_change(self):
         t = _totals(daily_chg=-50.0, mkt_value=950.0)
-        assert total_chg_pct(t) == pytest.approx(-50.0 / 1000.0 * 100)
+        assert t.chg_pct == pytest.approx(-50.0 / 1000.0 * 100)
 
     def test_none_without_daily_change(self):
-        assert total_chg_pct(_totals(daily_chg=None)) is None
+        assert _totals(daily_chg=None).chg_pct is None
 
     def test_none_without_market_value(self):
-        assert total_chg_pct(_totals(mkt_value=None)) is None
+        assert _totals(mkt_value=None).chg_pct is None
 
     def test_none_when_previous_value_is_zero(self):
-        assert total_chg_pct(_totals(daily_chg=10.0, mkt_value=10.0)) is None
+        assert _totals(daily_chg=10.0, mkt_value=10.0).chg_pct is None
 
 
 class TestTotalRowCells:
@@ -284,11 +283,28 @@ class TestTotalRowCells:
 
 class TestTotalPnlPct:
     def test_relative_to_position_cost(self):
-        assert total_pnl_pct(_totals()) == pytest.approx(110.0 / 550.0 * 100)
+        assert _totals().pnl_pct == pytest.approx(110.0 / 550.0 * 100)
 
     def test_none_without_pnl(self):
-        assert total_pnl_pct(_totals(pnl=None)) is None
+        assert _totals(pnl=None).pnl_pct is None
 
     def test_none_without_position_cost(self):
-        assert total_pnl_pct(_totals(position_cost=None)) is None
-        assert total_pnl_pct(_totals(position_cost=0.0)) is None
+        assert _totals(position_cost=None).pnl_pct is None
+        assert _totals(position_cost=0.0).pnl_pct is None
+
+
+class TestTotalsFromOneComputation:
+    """Regression: the weights and the TOTAL each summed the portfolio, and
+    only the weights treated an infinite total as unknown, so an inf
+    manual bond price showed finite-looking weights next to an inf TOTAL."""
+
+    def test_infinite_total_is_unknown_everywhere(self):
+        bond = BondInfo(maturity=date(2031, 9, 30), coupon=5.0, price=float("inf"))
+        p = Portfolio(positions=[Position("UST", 1, 99.0, bond=bond)])
+        snap = snapshot_from_maps(
+            prices={"UST": float("inf")}, forex_rates={"USD": {"USD": 1.0}}
+        )
+        totals = portfolio_totals(p, snap.quotes, snap.rates("USD"))
+        assert totals.mkt_value is None
+        assert build_row_data(p, snap)[0].weight is None
+        assert total_row_cells(totals, "USD", wide=True)[8].plain == "--"
