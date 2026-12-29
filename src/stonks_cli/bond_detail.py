@@ -113,7 +113,7 @@ def build_bond_rows(
                 "Accrued interest",
                 f"{accrued:,.2f} {ccy} ({accrued_each:,.2f} per bond)",
             ),
-            ("Market value", f"{clean + accrued:,.2f} {ccy}"),
+            ("Market value", f"{pos.market_value(quote.price, settle):,.2f} {ccy}"),
             ("Unrealized P&L", _signed(pos.unrealized_pnl(quote.price))),
         ]
 
