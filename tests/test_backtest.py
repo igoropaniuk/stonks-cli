@@ -16,8 +16,8 @@ from stonks_cli.backtest import (
 )
 from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import BacktestConfig
-from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio, Position
+from stonks_cli.stats import max_drawdown
 
 # ---------------------------------------------------------------------------
 # Helper: build a fake price DataFrame returned by yf.download

@@ -11,15 +11,15 @@ from textual.widget import Widget
 from textual.widgets import Footer, Label, LoadingIndicator, Static
 from textual_plotext import PlotextPlot
 
-from stonks_cli.helpers import (
+from stonks_cli.formatting import nice_yticks
+from stonks_cli.stock_detail import StockDetail, StockDetailFetcher, fmt_return
+from stonks_cli.tui_helpers import (
     DETAIL_SCREEN_CSS,
     SCROLL_BINDINGS,
     ScrollableScreenMixin,
     ThreadGuardMixin,
     kv_row,
-    nice_yticks,
 )
-from stonks_cli.stock_detail import StockDetail, StockDetailFetcher, fmt_return
 
 logger = logging.getLogger(__name__)
 

@@ -14,8 +14,8 @@ import pandas as pd  # type: ignore[import-untyped]
 from stonks_cli import forex
 from stonks_cli.exchanges import quote_price_divisor
 from stonks_cli.fetcher import PriceFetcher
-from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio, to_base
+from stonks_cli.stats import max_drawdown
 from stonks_cli.yahoo import download_close
 
 logger = logging.getLogger(__name__)
