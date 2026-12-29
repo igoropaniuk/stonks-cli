@@ -247,8 +247,8 @@ def _calc_performance(
     }
     result: dict[str, tuple[float | None, float | None]] = {}
     try:
-        stock_ticker = yahoo.ticker(symbol)
-        sp_ticker = yahoo.ticker("^GSPC")
+        stock_ticker = yahoo.TickerData(symbol)
+        sp_ticker = yahoo.TickerData("^GSPC")
         for label, period in periods.items():
             stock_hist = stock_ticker.history(period=period)
             sp_hist = sp_ticker.history(period=period)
@@ -319,7 +319,7 @@ class StockDetailFetcher:
 
     @staticmethod
     def _fetch_price_histories(
-        t: yahoo.Ticker,
+        t: yahoo.TickerData,
         symbol: str,
     ) -> dict[str, tuple[list[str], list[float]]]:
         chart_periods = {
@@ -356,7 +356,7 @@ class StockDetailFetcher:
 
     @staticmethod
     def _fetch_earnings(
-        t: yahoo.Ticker, symbol: str, earnings_date: float | None
+        t: yahoo.TickerData, symbol: str, earnings_date: float | None
     ) -> tuple[
         list[str],
         list[float | None],
@@ -399,7 +399,7 @@ class StockDetailFetcher:
 
     @staticmethod
     def _fetch_revenue(
-        t: yahoo.Ticker,
+        t: yahoo.TickerData,
         symbol: str,
     ) -> tuple[list[str], list[float], list[float]]:
         rev_quarters: list[str] = []
@@ -429,7 +429,7 @@ class StockDetailFetcher:
 
     @staticmethod
     def _fetch_analyst(
-        t: yahoo.Ticker, symbol: str, info: dict
+        t: yahoo.TickerData, symbol: str, info: dict
     ) -> tuple[dict[str, float], list[dict[str, int | str]], str, int]:
         price_targets: dict[str, float] = {}
         try:
@@ -472,8 +472,8 @@ class StockDetailFetcher:
 
     def fetch_stock_detail(self, symbol: str) -> StockDetail:
         """Fetch comprehensive detail for a single ticker."""
-        t = yahoo.ticker(symbol.upper())
-        info = t.info if isinstance(t.info, dict) else {}
+        t = yahoo.TickerData(symbol)
+        info = t.info
 
         performance = _calc_performance(symbol.upper())
         sym = symbol.upper()

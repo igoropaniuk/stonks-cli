@@ -119,7 +119,7 @@ def _fetch_candles(
     end: str | None = None,
 ) -> _CandleData:
     """Fetch OHLCV candle data from yfinance."""
-    ticker = yahoo.ticker(symbol)
+    ticker = yahoo.TickerData(symbol)
     if start and end:
         hist = ticker.history(start=start, end=end, interval=interval)
     else:
@@ -154,7 +154,7 @@ def _fetch_bid_ask(symbol: str) -> tuple[float | None, float | None]:
     Returns (bid, ask), either of which may be None.
     """
     try:
-        info = yahoo.info(symbol)
+        info = yahoo.TickerData(symbol).info
         return valid_price(info.get("bid")), valid_price(info.get("ask"))
     except Exception:  # noqa: BLE001
         logger.debug("Failed to fetch bid/ask for %s", symbol)
