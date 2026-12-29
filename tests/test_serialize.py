@@ -188,9 +188,7 @@ class TestDetailData:
 
 class TestNewsData:
     def test_items_with_utc_time(self):
-        item = NewsItem(
-            "Apple ships", "Reuters", "Dec 24 10:00", "https://x/1", 1766570400
-        )
+        item = NewsItem("Apple ships", "Reuters", "https://x/1", 1766570400)
         assert news_data("aapl", [item]) == {
             "symbol": "AAPL",
             "items": [
@@ -204,7 +202,7 @@ class TestNewsData:
         }
 
     def test_missing_time_is_null(self):
-        item = NewsItem("Apple ships", "Reuters", "", "https://x/1")
+        item = NewsItem("Apple ships", "Reuters", "https://x/1")
         assert news_data("AAPL", [item])["items"][0]["published"] is None
 
     def test_no_news(self):

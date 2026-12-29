@@ -2,6 +2,7 @@
 
 from rich.markup import escape
 
+from stonks_cli.formatting import fmt_news_time
 from stonks_cli.news_fetcher import NewsItem
 
 
@@ -20,7 +21,7 @@ def format_news(symbol: str, items: list[NewsItem]) -> str:
     lines = [header, "=" * len(header)]
     for item in items:
         lines.append(f"\n{item.headline}")
-        lines.append(f"   {item.source}  --  {item.published_at}")
+        lines.append(f"   {item.source}  --  {fmt_news_time(item.timestamp)}")
         lines.append(f"   {item.url}")
     return "\n".join(lines)
 
@@ -41,7 +42,7 @@ def format_news_panel(items: list[NewsItem]) -> str:
         if item.url:
             headline = f"[link={_quote_markup_attr(item.url)}]{headline}[/link]"
         ticker = f"[bold]{escape(item.symbol)}[/bold] " if item.symbol else ""
-        meta_prefix = f"  [dim]{escape(item.published_at)}[/dim] {ticker}"
+        meta_prefix = f"  [dim]{escape(fmt_news_time(item.timestamp))}[/dim] {ticker}"
         meta_suffix = f" [dim]({escape(item.source)})[/dim]"
         lines.append(f"{meta_prefix}{headline}{meta_suffix}")
     return "\n".join(lines)

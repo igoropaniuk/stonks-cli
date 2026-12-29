@@ -3069,7 +3069,6 @@ async def test_news_headline_with_brackets_is_not_parsed_as_markup() -> None:
     item = NewsItem(
         headline="[Update] Apple beats [/] estimates",
         source="Re[u]ters",
-        published_at="10:00",
         url="https://example.com",
     )
 

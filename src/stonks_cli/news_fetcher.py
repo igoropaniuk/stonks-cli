@@ -3,7 +3,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from stonks_cli import yahoo
 
@@ -20,8 +20,8 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=10, thread_name_prefix="stonks-news")
 class NewsItem:
     headline: str
     source: str
-    published_at: str  # formatted local time
     url: str
+    # Unix time of publication; 0 when Yahoo gave none.
     timestamp: int = field(default=0, compare=False)
     symbol: str = field(default="", compare=False)
 
@@ -57,18 +57,16 @@ class NewsFetcher:
         source = ((content.get("provider") or {}).get("displayName") or "").strip()
         pub_date = content.get("pubDate") or ""
         ts = 0
-        published = "N/A"
         if pub_date:
             try:
-                dt = datetime.fromisoformat(pub_date.replace("Z", "+00:00"))
-                ts = int(dt.timestamp())
-                published = dt.astimezone().strftime("%b %d %H:%M")
+                ts = int(
+                    datetime.fromisoformat(pub_date.replace("Z", "+00:00")).timestamp()
+                )
             except (ValueError, OSError):
                 pass
         return NewsItem(
             headline=headline,
             source=source,
-            published_at=published,
             url=url,
             timestamp=ts,
         )
@@ -80,19 +78,11 @@ class NewsFetcher:
         if not headline:
             return None
         ts = raw.get("providerPublishTime")
-        published = "N/A"
-        if isinstance(ts, int) and ts > 0:
-            try:
-                dt = datetime.fromtimestamp(ts, tz=timezone.utc)
-                published = dt.astimezone().strftime("%b %d %H:%M")
-            except (ValueError, OSError, OverflowError):
-                ts = 0
-        else:
+        if not isinstance(ts, int) or ts <= 0:
             ts = 0
         return NewsItem(
             headline=headline,
             source=(raw.get("publisher") or "").strip(),
-            published_at=published,
             url=(raw.get("link") or "").strip(),
             timestamp=ts,
         )

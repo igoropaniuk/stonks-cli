@@ -1,6 +1,7 @@
 """Plain-text formatting of numbers and prices, shared by every view."""
 
 import math
+from datetime import datetime
 
 from stonks_cli.market_session import SESSION_BADGE
 
@@ -59,3 +60,13 @@ def nice_yticks(values: list[float], n: int = 6) -> tuple[list[float], list[str]
         decimals = max(0, -math.floor(math.log10(step)))
         labels = [f"{t:.{decimals}f}" for t in ticks]
     return ticks, labels
+
+
+def fmt_news_time(timestamp: int) -> str:
+    """Return a Unix *timestamp* as local ``Mar 31 09:00``; ``N/A`` when unknown."""
+    if timestamp <= 0:
+        return "N/A"
+    try:
+        return datetime.fromtimestamp(timestamp).strftime("%b %d %H:%M")
+    except (ValueError, OSError, OverflowError):
+        return "N/A"

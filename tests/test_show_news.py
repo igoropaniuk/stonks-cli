@@ -1,5 +1,7 @@
 """Unit tests for show_news.format_news and format_news_panel."""
 
+from datetime import datetime
+
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.show_news import format_news, format_news_panel
 
@@ -7,14 +9,14 @@ _ITEMS = [
     NewsItem(
         headline="Apple hits all-time high",
         source="Reuters",
-        published_at="Mar 31 09:00",
+        timestamp=int(datetime(2026, 3, 31, 9, 0).timestamp()),
         url="https://reuters.com/1",
         symbol="AAPL",
     ),
     NewsItem(
         headline="iPhone sales beat estimates",
         source="Bloomberg",
-        published_at="Mar 30 14:30",
+        timestamp=int(datetime(2026, 3, 30, 14, 30).timestamp()),
         url="https://bloomberg.com/2",
         symbol="AAPL",
     ),
