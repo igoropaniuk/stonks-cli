@@ -110,18 +110,11 @@ def _fetch_and_validate(
     end_date = f"{end_year}-12-31"
     all_symbols = list(dict.fromkeys(symbols + [benchmark]))
     logger.info("Fetching history for %s (%s to %s)", all_symbols, start_date, end_date)
-    data = yahoo.download(all_symbols, start=start_date, end=end_date)
-
-    if data.empty:
+    close = yahoo.download_close(
+        all_symbols, start=start_date, end=end_date, description="backtest"
+    )
+    if close is None:
         raise ValueError("No historical data available for the given date range")
-
-    if "Close" in data.columns or hasattr(data.columns, "levels"):
-        if len(all_symbols) > 1:
-            close = data["Close"]
-        else:
-            close = data[["Close"]].rename(columns={"Close": symbols[0]})
-    else:
-        raise ValueError("Unexpected data format from yfinance")
 
     missing: list[str] = []
     unavailable_syms: set[str] = set()

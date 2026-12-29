@@ -8,33 +8,135 @@ refused by ruff (``TID251``).
 """
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
 import yfinance as yf
 
-from stonks_cli.quote import valid_price
+from stonks_cli.exchanges import quote_price_divisor
+from stonks_cli.quote import finite, valid_price
 from stonks_cli.yf_session import yf_session
 
 logger = logging.getLogger(__name__)
 
-# For type hints in modules that read many Ticker attributes (the detail
-# screen); construct one with :func:`ticker`.
-Ticker = yf.Ticker
 
-
-def ticker(symbol: str) -> yf.Ticker:
-    """Return a yfinance ``Ticker`` for *symbol* on the shared session."""
+def _ticker(symbol: str) -> yf.Ticker:
     return yf.Ticker(symbol, session=yf_session())
 
 
-def info(symbol: str) -> dict[str, Any]:
-    """Return ``Ticker.info`` for *symbol*, or an empty dict if Yahoo has none."""
-    data = ticker(symbol).info
-    return data if isinstance(data, dict) else {}
+# ``Ticker.info`` fields priced per share in the quote currency, which
+# for LSE, JSE and TASE listings is the minor unit (pence, cents, agorot).
+_PER_SHARE_PRICE_KEYS = frozenset(
+    {
+        "currentPrice",
+        "regularMarketPrice",
+        "previousClose",
+        "regularMarketPreviousClose",
+        "open",
+        "regularMarketOpen",
+        "bid",
+        "ask",
+        "dayLow",
+        "dayHigh",
+        "regularMarketDayLow",
+        "regularMarketDayHigh",
+        "fiftyTwoWeekLow",
+        "fiftyTwoWeekHigh",
+        "fiftyDayAverage",
+        "twoHundredDayAverage",
+        "targetLowPrice",
+        "targetHighPrice",
+        "targetMeanPrice",
+        "targetMedianPrice",
+    }
+)
+_OHLC = ("Open", "High", "Low", "Close", "Adj Close")
+_TARGET_KEYS = ("current", "low", "high", "mean", "median")
 
 
-def download(tickers: list[str], **kwargs: Any) -> pd.DataFrame:
+class TickerData:
+    """One Yahoo ticker's data as plain dicts and DataFrames.
+
+    Per-share prices (price history, quote fields of :meth:`info`, analyst
+    targets) are in the major currency unit, as everywhere else in
+    stonks-cli: an LSE quote in pence comes back in pounds.  Financial
+    statements, which Yahoo reports in the major unit, are left as they
+    are.  Each property makes a request; errors propagate.
+    """
+
+    def __init__(self, symbol: str) -> None:
+        self.symbol = symbol.upper()
+        self._t = _ticker(self.symbol)
+        self._info: dict[str, Any] | None = None
+
+    @property
+    def info(self) -> dict[str, Any]:
+        """``Ticker.info`` (fetched once), or an empty dict."""
+        if self._info is None:
+            raw = self._t.info
+            raw = dict(raw) if isinstance(raw, dict) else {}
+            divisor = quote_price_divisor(raw.get("currency"))
+            if divisor != 1.0:
+                for key in _PER_SHARE_PRICE_KEYS & raw.keys():
+                    value = finite(raw[key])
+                    raw[key] = value / divisor if value is not None else None
+            self._info = raw
+        return self._info
+
+    @property
+    def _divisor(self) -> float:
+        return quote_price_divisor(self.info.get("currency"))
+
+    def history(self, **kwargs: Any) -> pd.DataFrame:
+        """``Ticker.history(**kwargs)`` with OHLC in the major unit."""
+        hist = self._t.history(**kwargs)
+        if hist is None or hist.empty:
+            return hist
+        # The chart response names its own currency.  Reading it makes no
+        # request, unlike Ticker.info, which may be rate-limited and would
+        # then throw away candles that did arrive.
+        meta = self._t.history_metadata
+        currency = meta.get("currency") if isinstance(meta, Mapping) else None
+        divisor = quote_price_divisor(currency if isinstance(currency, str) else None)
+        if divisor != 1.0:
+            hist = hist.copy()
+            for col in _OHLC:
+                if col in hist.columns:
+                    hist[col] = hist[col] / divisor
+        return hist
+
+    @property
+    def earnings_history(self) -> pd.DataFrame | None:
+        return self._t.earnings_history
+
+    @property
+    def earnings_estimate(self) -> pd.DataFrame | None:
+        return self._t.earnings_estimate
+
+    @property
+    def quarterly_income_stmt(self) -> pd.DataFrame | None:
+        return self._t.quarterly_income_stmt
+
+    @property
+    def recommendations_summary(self) -> pd.DataFrame | None:
+        return self._t.recommendations_summary
+
+    @property
+    def analyst_price_targets(self) -> dict[str, Any]:
+        """Analyst targets per share (``current``, ``low``, ...), major unit."""
+        raw = self._t.analyst_price_targets
+        targets = dict(raw) if isinstance(raw, dict) else {}
+        divisor = self._divisor
+        if divisor != 1.0:
+            for key in _TARGET_KEYS:
+                if key in targets:
+                    value = finite(targets[key])
+                    targets[key] = value / divisor if value is not None else None
+        return targets
+
+
+def _download(tickers: list[str], **kwargs: Any) -> pd.DataFrame:
     """Call ``yf.download`` on the shared session; errors propagate."""
     return yf.download(tickers=tickers, progress=False, session=yf_session(), **kwargs)
 
@@ -42,7 +144,9 @@ def download(tickers: list[str], **kwargs: Any) -> pd.DataFrame:
 def download_close(
     symbols: list[str],
     *,
-    period: str,
+    period: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
     description: str = "price",
     auto_adjust: bool = True,
     interval: str | None = None,
@@ -54,7 +158,8 @@ def download_close(
 
     Args:
         symbols: Already-normalised ticker list passed directly to yfinance.
-        period: yfinance period string (e.g. ``"1d"``, ``"5d"``).
+        period: yfinance period string (e.g. ``"1d"``, ``"5d"``); or give
+            *start* and *end* dates (``"YYYY-MM-DD"``) instead.
         description: Short label used in error log messages.
         auto_adjust: Passed to ``yf.download`` (default True).
         interval: Optional bar interval (e.g. ``"1m"``); omitted when None.
@@ -64,7 +169,11 @@ def download_close(
         The ``Close`` DataFrame (always a DataFrame, never a Series), or
         ``None`` if the download failed or returned an empty result.
     """
-    kw: dict[str, Any] = {"period": period, "auto_adjust": auto_adjust}
+    kw: dict[str, Any] = {"auto_adjust": auto_adjust}
+    if period is not None:
+        kw["period"] = period
+    if start is not None:
+        kw["start"], kw["end"] = start, end
     # threads=False: yfinance's worker threads each open their own curl
     # handle and SQLite connection.
     kw["threads"] = False
@@ -73,7 +182,7 @@ def download_close(
     if prepost:
         kw["prepost"] = True
     try:
-        data = download(symbols, **kw)
+        data = _download(symbols, **kw)
     except Exception as exc:  # noqa: BLE001
         logger.error("%s download failed for %s: %s", description, symbols, exc)
         return None
@@ -101,7 +210,7 @@ def last_price(symbol: str) -> float | None:
     request's metadata; only then is an older close used.  Returns None
     when Yahoo has no usable price.
     """
-    t = ticker(symbol.upper())
+    t = _ticker(symbol.upper())
     # keepna: a dropped trailing row would hide that the latest close is
     # missing and return an older one ahead of the quote.
     hist = t.history(period="5d", auto_adjust=False, keepna=True)
@@ -133,7 +242,7 @@ def quote_metadata(symbol: str) -> tuple[str | None, str | None]:
     every access.  Unknown tickers have no metadata; non-string values
     from odd tickers read as None.
     """
-    meta = ticker(symbol).get_history_metadata()
+    meta = _ticker(symbol).get_history_metadata()
     exchange = meta.get("exchangeName")
     currency = meta.get("currency")
     return (
@@ -144,7 +253,7 @@ def quote_metadata(symbol: str) -> tuple[str | None, str | None]:
 
 def ticker_news(symbol: str) -> list[dict[str, Any]]:
     """Return the raw ``Ticker.news`` articles for *symbol*; errors propagate."""
-    return ticker(symbol).news or []
+    return _ticker(symbol).news or []
 
 
 def search_news(query: str, count: int) -> list[dict[str, Any]]:

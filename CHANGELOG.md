@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The candle chart and the detail screen show London, Johannesburg and
+  Tel Aviv prices in pounds, rand and shekels, as the dashboard does,
+  instead of pence, cents and agorot.
 - The portfolio history chart converts currencies quoted only against USD
   (such as UAH) through USD, as the dashboard does, instead of leaving
   them out.
