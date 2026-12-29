@@ -27,6 +27,7 @@ from tests.helpers import make_app, snapshot_from_maps
 # Capture before autouse fixture in conftest.py replaces it with a lambda
 _REAL_REFRESH_PRICES = PortfolioApp.__dict__["_refresh_prices"]
 _REAL_REFRESH_NEWS = PortfolioApp.__dict__["_refresh_news"]
+_NEWS_WORKER = PortfolioApp.__dict__["_news_worker"]
 
 USD_RATES = {"USD": {"USD": 1.0}}
 
@@ -482,7 +483,7 @@ async def test_refresh_prices_applies_snapshot(portfolio: Portfolio) -> None:
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
-            _REAL_REFRESH_PRICES.__wrapped__(app)
+            app._fetch_prices(app.portfolios)
             await pilot.pause()
 
     mock_bms.assert_called_once_with([portfolio])
@@ -530,7 +531,7 @@ async def test_refresh_prices_missing_symbol_absent_from_prices(
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
-            _REAL_REFRESH_PRICES.__wrapped__(app)
+            app._fetch_prices(app.portfolios)
             await pilot.pause()
 
     assert app._snap.quote("NVDA").price is None
@@ -548,7 +549,7 @@ async def test_refresh_prices_exception_shown_in_error_bar(
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
-            _REAL_REFRESH_PRICES.__wrapped__(app)
+            app._fetch_prices(app.portfolios)
             await pilot.pause()
 
             err = app.query_one("#error", Static)
@@ -576,14 +577,14 @@ async def test_refresh_prices_clears_error_bar_on_success(
         async with app.run_test() as pilot:
             await pilot.pause()
             app.call_from_thread = lambda fn, *a, **kw: fn(*a, **kw)
-            _REAL_REFRESH_PRICES.__wrapped__(app)
+            app._fetch_prices(app.portfolios)
             await pilot.pause()
 
             # Confirm error is shown, then run a successful refresh
             assert app.query_one("#error", Static).has_class("visible")
 
             with patch("stonks_cli.app.build_market_snapshot", return_value=snap):
-                _REAL_REFRESH_PRICES.__wrapped__(app)
+                app._fetch_prices(app.portfolios)
                 await pilot.pause()
 
             assert not app.query_one("#error", Static).has_class("visible")
@@ -611,7 +612,7 @@ async def test_refresh_prices_ignores_shutdown_race(portfolio: Portfolio) -> Non
             app.call_from_thread = _raise_not_running
 
             # Must not raise even though the UI loop is already considered gone.
-            _REAL_REFRESH_PRICES.__wrapped__(app)
+            app._fetch_prices(app.portfolios)
             await pilot.pause()
 
     assert not app._snap.has_prices
@@ -2814,22 +2815,60 @@ async def test_get_row_meta_unrelated_table_returns_none(
 
 
 @pytest.mark.asyncio
-async def test_refresh_prices_skipped_when_lock_held(portfolio: Portfolio) -> None:
-    """_refresh_prices is a no-op when the refresh lock is already held."""
+async def test_refresh_asked_during_a_refresh_runs_after_it(
+    portfolio: Portfolio,
+) -> None:
+    """Regression: a refresh asked for while one ran (as after adding a
+    holding) was dropped, so the new holding stayed unpriced until the
+    next tick."""
     snap = snapshot_from_maps(prices={"AAPL": 160.0}, forex_rates=USD_RATES)
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
 
-    with patch("stonks_cli.app.build_market_snapshot", return_value=snap) as mock_bms:
-        app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        with (
+            patch.object(app, "_price_worker") as worker,
+            patch.object(app, "_refresh_prices", lambda: _REAL_REFRESH_PRICES(app)),
+        ):
+            _REAL_REFRESH_PRICES(app)
+            assert worker.call_count == 1
+            _REAL_REFRESH_PRICES(app)  # while the first one runs
+            assert worker.call_count == 1
+            portfolio.add_position("TSLA", 1, 10.0)
+            app._prices_fetched(snap, "")
+            assert worker.call_count == 2
+            # The queued refresh prices the portfolio as it is now.
+            (rerun,) = worker.call_args.args
+            assert "TSLA" in {p.symbol for p in rerun[0].positions}
+            app._prices_fetched(snap, "")
+            assert worker.call_count == 2
 
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            app._refresh_lock.acquire()
-            try:
-                _REAL_REFRESH_PRICES.__wrapped__(app)
-            finally:
-                app._refresh_lock.release()
 
-    mock_bms.assert_not_called()
+@pytest.mark.asyncio
+async def test_price_worker_gets_a_copy_of_the_portfolios(
+    portfolio: Portfolio,
+) -> None:
+    """Regression: the worker thread read the portfolios the UI edits."""
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        with patch.object(app, "_price_worker") as worker:
+            _REAL_REFRESH_PRICES(app)
+        (portfolios,) = worker.call_args.args
+        assert portfolios == [portfolio]
+        assert portfolios[0] is not portfolio
+
+
+@pytest.mark.asyncio
+async def test_news_symbols_are_read_on_the_ui_thread(portfolio: Portfolio) -> None:
+    app = make_app(portfolios=[portfolio], prices={}, forex_rates=USD_RATES)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        with patch.object(app, "_news_worker") as worker:
+            _REAL_REFRESH_NEWS(app)
+        worker.assert_called_once_with(["AAPL", "NVDA"])
 
 
 @pytest.mark.asyncio
@@ -2845,7 +2884,7 @@ async def test_refresh_news_skipped_while_previous_refresh_runs(
             await pilot.pause()
             app._news_refresh_lock.acquire()
             try:
-                _REAL_REFRESH_NEWS.__wrapped__(app)
+                _NEWS_WORKER.__wrapped__(app, app._collect_symbols())
             finally:
                 app._news_refresh_lock.release()
 
@@ -2861,7 +2900,7 @@ async def test_refresh_news_releases_lock_after_failure(portfolio: Portfolio) ->
         async with app.run_test() as pilot:
             await pilot.pause()
             with patch.object(app, "_call_from_thread_if_running") as post:
-                _REAL_REFRESH_NEWS.__wrapped__(app)
+                _NEWS_WORKER.__wrapped__(app, app._collect_symbols())
             assert not app._news_refresh_lock.locked()
             post.assert_called_once()
 
