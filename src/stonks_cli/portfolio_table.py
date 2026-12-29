@@ -146,10 +146,7 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
         last = quote.price
         mkt_value = pos.market_value(last) if last is not None else None
         pnl = pos.unrealized_pnl(last) if last is not None else None
-        rate = rates.get(pos.currency)
-        base_value = (
-            mkt_value * rate if mkt_value is not None and rate is not None else None
-        )
+        base_value = pos.base_value(last, rates)
         cost = pos.cost_basis()
         rows.append(
             RowData(
@@ -191,8 +188,8 @@ def build_row_data(portfolio: Portfolio, snap: MarketSnapshot) -> list[RowData]:
         )
 
     for cash_pos in portfolio.cash:
-        rate = rates.get(cash_pos.currency)
-        base_value = cash_pos.amount * rate if rate is not None else None
+        rate = rates.get(cash_pos.currency)  # shown as the cash row's "price"
+        base_value = cash_pos.base_value(rates)
         rows.append(
             RowData(
                 kind=RowKind.CASH,

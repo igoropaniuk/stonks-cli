@@ -31,6 +31,19 @@ def _positive(value: float, what: str) -> None:
         raise ValueError(f"{what} must be positive")
 
 
+def to_base(
+    amount: float | None, currency: str, rates: Mapping[str, float]
+) -> float | None:
+    """Return *amount* of *currency* in the base currency of *rates*.
+
+    *rates* maps a currency to its rate into the base (the base itself
+    maps to 1.0).  Returns None when *amount* is None or the currency has
+    no rate.
+    """
+    rate = rates.get(currency)
+    return amount * rate if amount is not None and rate is not None else None
+
+
 def _assign(target: Any, **changes: Any) -> None:
     """Validate *changes* by building a new instance, then copy it over.
 
@@ -66,6 +79,10 @@ class CashPosition:
     def update(self, currency: str, amount: float) -> None:
         """Update all fields with the same checks as construction."""
         _assign(self, currency=currency, amount=amount)
+
+    def base_value(self, rates: Mapping[str, float]) -> float | None:
+        """Return the amount in the base currency of *rates*, or None."""
+        return to_base(self.amount, self.currency, rates)
 
 
 @dataclass
@@ -139,6 +156,14 @@ class Position:
         return clean_value(
             self.bond, self.quantity, last_price
         ) + self.quantity * accrued_interest(self.bond, settle)
+
+    def base_value(
+        self, last_price: float | None, rates: Mapping[str, float]
+    ) -> float | None:
+        """Return the market value in the base currency of *rates*, or None."""
+        if last_price is None:
+            return None
+        return to_base(self.market_value(last_price), self.currency, rates)
 
     def unrealized_pnl(self, last_price: float) -> float:
         """Return unrealized P&L at the given price.
@@ -440,33 +465,33 @@ def portfolio_totals(
     pnl: float | None = 0.0
     daily_chg: float | None = 0.0
     any_chg = False
+
+    def add(acc: float | None, amount: float | None) -> float | None:
+        return acc + amount if acc is not None and amount is not None else None
+
     for pos in portfolio.positions:
-        rate = rates.get(pos.currency)
-        quote = quotes.get(pos.symbol)
-        price = quote.price if quote else None
-        if rate is None:
+        if pos.currency not in rates:
             cost = position_cost = pnl = daily_chg = None
             break
-        if cost is not None:
-            cost += pos.cost_basis() * rate
-        if position_cost is not None:
-            position_cost += pos.cost_basis() * rate
+        basis = to_base(pos.cost_basis(), pos.currency, rates)
+        cost, position_cost = add(cost, basis), add(position_cost, basis)
+        quote = quotes.get(pos.symbol)
+        price = quote.price if quote else None
         if quote is None or price is None:
             pnl = daily_chg = None
             continue
-        if pnl is not None:
-            pnl += pos.unrealized_pnl(price) * rate
+        pnl = add(pnl, to_base(pos.unrealized_pnl(price), pos.currency, rates))
         chg = quote.change_abs()
         if chg is not None and daily_chg is not None:
-            daily_chg += pos.value_change(chg) * rate
+            daily_chg = add(
+                daily_chg, to_base(pos.value_change(chg), pos.currency, rates)
+            )
             any_chg = True
     for cash_pos in portfolio.cash:
-        rate = rates.get(cash_pos.currency)
-        if rate is None:
+        if cash_pos.currency not in rates:
             cost = None
             break
-        if cost is not None:
-            cost += cash_pos.amount * rate
+        cost = add(cost, cash_pos.base_value(rates))
     return PortfolioTotals(
         cost=cost,
         daily_chg=daily_chg if any_chg else None,
@@ -491,16 +516,15 @@ def portfolio_total(
     total = 0.0
     for pos in portfolio.positions:
         quote = quotes.get(pos.symbol)
-        price = quote.price if quote else None
-        rate = rates.get(pos.currency)
-        if price is None or rate is None:
+        value = pos.base_value(quote.price if quote else None, rates)
+        if value is None:
             return None
-        total += pos.market_value(price) * rate
+        total += value
     for cash_pos in portfolio.cash:
-        rate = rates.get(cash_pos.currency)
-        if rate is None:
+        cash = cash_pos.base_value(rates)
+        if cash is None:
             return None
-        total += cash_pos.amount * rate
+        total += cash
     return total
 
 

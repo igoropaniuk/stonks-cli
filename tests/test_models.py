@@ -708,3 +708,24 @@ class TestSharedValidation:
     def test_portfolio_label(self):
         assert Portfolio(name="Main").label(0) == "Main"
         assert Portfolio().label(2) == "Portfolio 3"
+
+
+class TestToBase:
+    def test_converts_with_rate(self):
+        from stonks_cli.models import to_base
+
+        assert to_base(10.0, "EUR", {"EUR": 1.1}) == pytest.approx(11.0)
+
+    def test_missing_rate_or_amount_is_none(self):
+        from stonks_cli.models import to_base
+
+        assert to_base(10.0, "GBP", {"EUR": 1.1}) is None
+        assert to_base(None, "EUR", {"EUR": 1.1}) is None
+
+    def test_base_values(self):
+        pos = Position("ASML.AS", 2, 600.0, currency="EUR")
+        assert pos.base_value(700.0, {"EUR": 1.1}) == pytest.approx(1540.0)
+        assert pos.base_value(None, {"EUR": 1.1}) is None
+        assert CashPosition("EUR", 100.0).base_value({"EUR": 1.1}) == pytest.approx(
+            110.0
+        )

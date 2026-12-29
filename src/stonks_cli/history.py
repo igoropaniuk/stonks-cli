@@ -15,7 +15,7 @@ from stonks_cli import forex
 from stonks_cli.exchanges import quote_price_divisor
 from stonks_cli.fetcher import PriceFetcher
 from stonks_cli.helpers import max_drawdown
-from stonks_cli.models import Portfolio
+from stonks_cli.models import Portfolio, to_base
 from stonks_cli.yahoo import download_close
 
 logger = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ def fetch_portfolio_history(
     rate_now = {cur: forex.latest_rate(series) or 0.0 for cur, series in fx.items()}
     rate_now[base] = 1.0
     cost = sum(
-        p.cost_basis() * rate_now[p.currency]
+        to_base(p.cost_basis(), p.currency, rate_now) or 0.0
         for p in positions
         if p.symbol not in skipped
     )
@@ -164,7 +164,7 @@ def fetch_portfolio_history(
         else:
             skipped.append(f"{cash.currency} cash")
             continue
-        cost += cash.amount * rate_now[cash.currency]
+        cost += cash.base_value(rate_now) or 0.0
 
     # Rows before every series has started are NaN; drop them.
     total = total.dropna()
