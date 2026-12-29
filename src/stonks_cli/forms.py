@@ -7,7 +7,6 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, Select
-from textual.widgets._select import NoSelection
 
 from stonks_cli import asset_types
 from stonks_cli.bonds import (
@@ -49,6 +48,11 @@ _MODAL_CSS = """
 # ---------------------------------------------------------------------------
 # Validation helpers
 # ---------------------------------------------------------------------------
+
+
+def _selected(value: Any) -> Any:
+    """Return a Select's *value*, or None while nothing is chosen."""
+    return None if value is Select.NULL else value
 
 
 def _validate_required(value: str, label_str: str, err: Label) -> bool:
@@ -299,7 +303,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id == "asset_type":
             value = event.value
-            self._sync_bond_fields(None if isinstance(value, NoSelection) else value)
+            self._sync_bond_fields(_selected(value))
 
     def _sync_bond_fields(self, asset_type: object) -> None:
         """Show bond fields for bonds, external ID for everything else."""
@@ -334,11 +338,8 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
         if face_value is None:
             return None
         frequency_val = self.query_one("#frequency", Select).value
-        frequency = (
-            DEFAULT_FREQUENCY
-            if isinstance(frequency_val, NoSelection)
-            else int(frequency_val)
-        )
+        selected = _selected(frequency_val)
+        frequency = DEFAULT_FREQUENCY if selected is None else int(selected)
         try:
             cusip = normalize_cusip(self.query_one("#cusip", Input).value)
         except ValueError:
@@ -365,9 +366,7 @@ class EquityFormScreen(BaseFormScreen[EquityResult]):
         avg_cost_str = self.query_one("#avg_cost", Input).value.strip()
         currency = self.query_one("#currency", Input).value.strip().upper() or "USD"
         asset_type_val = self.query_one("#asset_type", Select).value
-        asset_type: str | None = (
-            None if isinstance(asset_type_val, NoSelection) else asset_type_val
-        )
+        asset_type: str | None = _selected(asset_type_val)
         is_bond = asset_type == asset_types.BOND
         external_id = (
             None
@@ -488,9 +487,7 @@ class WatchFormScreen(BaseFormScreen[WatchResult]):
     def _submit(self) -> None:
         symbol = self.query_one("#symbol", Input).value.strip().upper()
         asset_type_val = self.query_one("#asset_type", Select).value
-        asset_type: str | None = (
-            None if isinstance(asset_type_val, NoSelection) else asset_type_val
-        )
+        asset_type: str | None = _selected(asset_type_val)
         external_id = self.query_one("#external_id", Input).value.strip() or None
         err = self.query_one("#error", Label)
         if not _validate_required(symbol, "Symbol", err):

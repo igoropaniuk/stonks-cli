@@ -77,7 +77,7 @@ class PortfolioTableWidget(Widget):
         table = self.query_one(DataTable)
         for label in pick_columns(TABLE_COLUMNS, self._columns):
             table.add_column(label)
-        self.call_after_refresh(self._resize_columns)
+        self.call_after_refresh(self.resize_columns)
 
     @property
     def wide(self) -> bool:
@@ -100,9 +100,10 @@ class PortfolioTableWidget(Widget):
         self._repaint(selected)
 
     def on_resize(self) -> None:
-        self._resize_columns()
+        self.resize_columns()
 
-    def _resize_columns(self) -> None:
+    def resize_columns(self) -> None:
+        """Fit the columns to the widest cell of every table, sharing the rest."""
         table = self.query_one(DataTable)
         cols = table.ordered_columns
         if not cols:
@@ -136,10 +137,14 @@ class PortfolioTableWidget(Widget):
         """
         widths = [col.label.cell_len for col in cols]
         for table in self._tables():
-            if table._columns == self._columns:
-                if len(table._content_widths) == len(widths):
-                    widths = [max(a, b) for a, b in zip(widths, table._content_widths)]
+            theirs = table.content_widths(self._columns)
+            if theirs is not None and len(theirs) == len(widths):
+                widths = [max(a, b) for a, b in zip(widths, theirs)]
         return widths
+
+    def content_widths(self, columns: tuple[int, ...]) -> list[int] | None:
+        """Return the widest cell of each column, if this table shows *columns*."""
+        return list(self._content_widths) if columns == self._columns else None
 
     def _tables(self) -> list["PortfolioTableWidget"]:
         """Return every portfolio table on this widget's screen."""
@@ -211,7 +216,7 @@ class PortfolioTableWidget(Widget):
         self._render_rows(table, selected or self._cursor_key())
         # New contents can widen a column of every table, not just this one.
         for widget in self._tables():
-            widget._resize_columns()
+            widget.resize_columns()
 
     def _apply_sort(self, rows: list[TuiRowData]) -> list[TuiRowData]:
         if self._sort_column is None:
