@@ -11,17 +11,21 @@ from textual.widgets import DataTable, Label, Static
 
 from stonks_cli.app import PortfolioApp
 from stonks_cli.detail import StockDetailScreen
-from stonks_cli.models import CashPosition, Portfolio, Position
-from stonks_cli.stock_detail import (
+from stonks_cli.detail_rows import (
     FINANCIAL_ROWS,
     SUMMARY_ROWS,
     VALUATION_ROWS,
+    fmt_return,
+    format_rows,
+    summary_rows,
+    valuation_rows,
+)
+from stonks_cli.models import CashPosition, Portfolio, Position
+from stonks_cli.stock_detail import (
     StockDetail,
     StockDetailFetcher,
     _calc_performance,
     _trailing_return,
-    fmt_return,
-    format_rows,
 )
 from tests.helpers import make_app
 
@@ -294,34 +298,34 @@ class TestCalcPerformance:
 
 class TestFetcherHelpers:
     def test_fmt_price(self):
-        from stonks_cli.stock_detail import _fmt_price
+        from stonks_cli.detail_rows import _fmt_price
 
         assert _fmt_price(123.456) == "123.46"
         assert _fmt_price(None) == "N/A"
         assert _fmt_price(float("nan")) == "N/A"
 
     def test_fmt_bid_ask(self):
-        from stonks_cli.stock_detail import _fmt_bid_ask
+        from stonks_cli.detail_rows import _fmt_bid_ask
 
         assert _fmt_bid_ask(150.5, 100) == "150.50 x 100"
         assert _fmt_bid_ask(150.5, None) == "150.50"
         assert _fmt_bid_ask(None, 100) == "N/A"
 
     def test_fmt_range(self):
-        from stonks_cli.stock_detail import _fmt_range
+        from stonks_cli.detail_rows import _fmt_range
 
         assert _fmt_range(100.0, 200.0) == "100.00 - 200.00"
         assert _fmt_range(None, 200.0) == "N/A"
         assert _fmt_range(100.0, None) == "N/A"
 
     def test_fmt_int(self):
-        from stonks_cli.stock_detail import _fmt_int
+        from stonks_cli.detail_rows import _fmt_int
 
         assert _fmt_int(1000000) == "1,000,000"
         assert _fmt_int(None) == "N/A"
 
     def test_fmt_large(self):
-        from stonks_cli.stock_detail import _fmt_large
+        from stonks_cli.detail_rows import _fmt_large
 
         assert _fmt_large(3.73e12) == "3.73T"
         assert _fmt_large(1.5e9) == "1.50B"
@@ -331,13 +335,13 @@ class TestFetcherHelpers:
         assert _fmt_large(-1.5e9) == "-1.50B"
 
     def test_fmt_dec(self):
-        from stonks_cli.stock_detail import _fmt_dec
+        from stonks_cli.detail_rows import _fmt_dec
 
         assert _fmt_dec(3.14159, 2) == "3.14"
         assert _fmt_dec(None) == "N/A"
 
     def test_fmt_pct(self):
-        from stonks_cli.stock_detail import _fmt_pct
+        from stonks_cli.detail_rows import _fmt_pct
 
         assert _fmt_pct(0.2550) == "25.50%"
         assert _fmt_pct(None) == "N/A"
@@ -819,11 +823,11 @@ class TestFetchStockDetail:
         assert detail.summary["previousClose"] == 150.0
         assert detail.summary["marketCap"] == 3.73e12
         assert detail.summary["volume"] is None
-        rows = dict(detail.summary_rows())
+        rows = dict(summary_rows(detail.summary))
         assert rows["Previous Close"] == "150.00"
         assert rows["Market Cap (intraday)"] == "3.73T"
         assert rows["Volume"] == "N/A"
-        assert dict(detail.valuation_rows())["Trailing P/E"] == "32.50"
+        assert dict(valuation_rows(detail.valuation))["Trailing P/E"] == "32.50"
         assert detail.recommendation_key == "buy"
         assert detail.num_analysts == 36
 

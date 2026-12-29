@@ -2,7 +2,9 @@
 
 from itertools import zip_longest
 
-from stonks_cli.stock_detail import StockDetail, fmt_return
+from stonks_cli import detail_rows
+from stonks_cli.detail_rows import fmt_return
+from stonks_cli.stock_detail import StockDetail
 
 
 def _section(title: str) -> str:
@@ -87,14 +89,20 @@ def format_detail(detail: StockDetail) -> str:
     parts = [
         f"{detail.symbol} -- {detail.name}",
         _section("Summary"),
-        _kv_table(detail.summary_rows()),
+        _kv_table(detail_rows.summary_rows(detail.summary)),
         _performance_section(detail),
         _eps_section(detail),
         _revenue_section(detail),
         _analyst_section(detail),
     ]
     if detail.valuation:
-        parts += [_section("Valuation"), _kv_table(detail.valuation_rows())]
+        parts += [
+            _section("Valuation"),
+            _kv_table(detail_rows.valuation_rows(detail.valuation)),
+        ]
     if detail.financials:
-        parts += [_section("Financials"), _kv_table(detail.financial_rows())]
+        parts += [
+            _section("Financials"),
+            _kv_table(detail_rows.financial_rows(detail.financials)),
+        ]
     return "\n".join(p for p in parts if p)
