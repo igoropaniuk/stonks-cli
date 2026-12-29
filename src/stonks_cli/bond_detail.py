@@ -19,6 +19,7 @@ from stonks_cli.bonds import (
     yield_to_maturity,
 )
 from stonks_cli.models import Position
+from stonks_cli.quote import Quote
 
 _FREQUENCY_NAMES = {1: "annually", 2: "semi-annually", 4: "quarterly", 12: "monthly"}
 
@@ -164,12 +165,13 @@ class BondDetailScreen(ModalScreen[None]):
     def __init__(
         self,
         pos: Position,
-        quote: BondQuote | None,
+        quote: Quote | None,
         settle: date | None = None,
     ) -> None:
         super().__init__()
         self._pos = pos
-        self._quote = quote
+        # Only a bond source's quote carries the source and date shown here.
+        self._quote = quote if isinstance(quote, BondQuote) else None
         self._settle = settle or date.today()
 
     def compose(self) -> ComposeResult:

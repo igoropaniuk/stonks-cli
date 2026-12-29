@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A portfolio whose market value cannot be computed (for example a bond
+  with an unusable price) shows `--` in the TOTAL row and the weights
+  instead of `inf` or `nan`.
 - The candle chart and the detail screen show London, Johannesburg and
   Tel Aviv prices in pounds, rand and shekels, as the dashboard does,
   instead of pence, cents and agorot.

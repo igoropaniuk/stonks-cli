@@ -76,6 +76,12 @@ class Quote:
     session: str = Session.REGULAR
     exchange: str | None = None
 
+    @property
+    def source_label(self) -> str | None:
+        """Where the price comes from, when it is not the exchange; see
+        :class:`~stonks_cli.bond_fetcher.BondQuote`."""
+        return None
+
     def change_abs(self) -> float | None:
         """Return today's change in price units, or None."""
         return daily_change_abs(self.price, self.prev_close, self.session)

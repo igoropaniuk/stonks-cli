@@ -15,7 +15,6 @@ from typing import Any, NamedTuple, TypeVar
 
 from rich.text import Text
 
-from stonks_cli.bond_fetcher import BondQuote
 from stonks_cli.exchanges import exchange_label
 from stonks_cli.formatting import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
@@ -113,7 +112,7 @@ def _exchange_cell(
     priced it.  A watchlist item tagged ``asset_type: bond`` shares the
     position's quote, so it shows the same source.
     """
-    if isinstance(quote, BondQuote):
+    if quote.source_label is not None:
         return quote.source_label
     if is_bond:
         return UNPRICED_BOND_LABEL
@@ -372,32 +371,6 @@ def _fmt_total_pct(pct: float | None) -> Text:
     return Text(fmt_chg(pct), style=f"bold {color}")
 
 
-def total_chg_pct(totals: PortfolioTotals) -> float | None:
-    """Return today's change as a percentage of yesterday's portfolio value.
-
-    Yesterday's value is ``mkt_value - daily_chg``, so cash and positions in
-    closed markets count toward it.  None when either total is unknown or
-    yesterday's value is zero.
-    """
-    if totals.daily_chg is None or totals.mkt_value is None:
-        return None
-    prev_value = totals.mkt_value - totals.daily_chg
-    if prev_value == 0:
-        return None
-    return totals.daily_chg / prev_value * 100
-
-
-def total_pnl_pct(totals: PortfolioTotals) -> float | None:
-    """Return the unrealized P&L as a percentage of the positions' cost.
-
-    Cash is left out of the cost, since it has no P&L.  None when either
-    total is unknown or no position has a cost.
-    """
-    if totals.pnl is None or not totals.position_cost:
-        return None
-    return totals.pnl / totals.position_cost * 100
-
-
 def total_row_cells(
     totals: PortfolioTotals, base_currency: str, wide: bool = False
 ) -> tuple[Text, ...]:
@@ -419,11 +392,11 @@ def total_row_cells(
         _TOTAL_DASH.copy(),
         _TOTAL_DASH.copy(),
         _fmt_total(totals.daily_chg, signed=True),
-        _fmt_total_pct(total_chg_pct(totals)),
+        _fmt_total_pct(totals.chg_pct),
         _TOTAL_DASH.copy() if wide else total,
         total.copy(),
         _fmt_total(totals.pnl, signed=True),
-        _fmt_total_pct(total_pnl_pct(totals)),
+        _fmt_total_pct(totals.pnl_pct),
         _TOTAL_DASH.copy(),
     )
 

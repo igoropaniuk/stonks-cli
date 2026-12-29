@@ -21,8 +21,6 @@ from stonks_cli.portfolio_table import (
     RowData,
     RowKind,
     build_row_data,
-    total_chg_pct,
-    total_pnl_pct,
 )
 from stonks_cli.stock_detail import StockDetail
 
@@ -89,9 +87,9 @@ def _totals(totals: PortfolioTotals) -> dict[str, Any]:
         "cost": _num(totals.cost),
         "market_value": _num(totals.mkt_value),
         "daily_change": _num(totals.daily_chg),
-        "daily_change_pct": _num(total_chg_pct(totals)),
+        "daily_change_pct": _num(totals.chg_pct),
         "unrealized_pnl": _num(totals.pnl),
-        "unrealized_pnl_pct": _num(total_pnl_pct(totals)),
+        "unrealized_pnl_pct": _num(totals.pnl_pct),
     }
 
 
