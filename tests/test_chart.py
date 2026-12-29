@@ -7,14 +7,16 @@ import pandas as pd
 import pytest
 
 from stonks_cli.app import PortfolioApp
+from stonks_cli.candles import (
+    CandleData,
+    closest_date_index,
+    fetch_bid_ask,
+    fetch_candles,
+)
 from stonks_cli.chart import (
     _Y_SCALE_STEP,
     _ZOOM_LEVELS,
     CandleChartScreen,
-    _CandleData,
-    _closest_date_index,
-    _fetch_bid_ask,
-    _fetch_candles,
     _format_date_labels,
     _nice_yticks,
 )
@@ -75,7 +77,7 @@ class TestNiceYticks:
 
 
 # ---------------------------------------------------------------------------
-# _closest_date_index
+# closest_date_index
 # ---------------------------------------------------------------------------
 
 
@@ -83,22 +85,22 @@ class TestClosestDateIndex:
     DATES = ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-05"]
 
     def test_exact_match(self):
-        assert _closest_date_index(self.DATES, "2025-01-02") == 1
+        assert closest_date_index(self.DATES, "2025-01-02") == 1
 
     def test_before_first(self):
-        assert _closest_date_index(self.DATES, "2024-12-31") == 0
+        assert closest_date_index(self.DATES, "2024-12-31") == 0
 
     def test_after_last(self):
-        assert _closest_date_index(self.DATES, "2025-12-31") == 3
+        assert closest_date_index(self.DATES, "2025-12-31") == 3
 
     def test_between_values_returns_lower(self):
         # "2025-01-04" is between index 2 and 3; bisect gives 3, neighbour check
-        result = _closest_date_index(self.DATES, "2025-01-04")
+        result = closest_date_index(self.DATES, "2025-01-04")
         assert result in (2, 3)
 
     def test_empty_list_returns_zero(self):
         # bisect on empty list returns 0, then idx==0 branch hits
-        assert _closest_date_index([], "2025-01-01") == 0
+        assert closest_date_index([], "2025-01-01") == 0
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +126,7 @@ class TestFormatDateLabels:
 
 
 # ---------------------------------------------------------------------------
-# _fetch_candles
+# fetch_candles
 # ---------------------------------------------------------------------------
 
 
@@ -152,17 +154,17 @@ class TestFetchCandles:
     def test_basic_fetch(self):
         self.mock_ticker.history.return_value = self._make_hist(3)
 
-        data = _fetch_candles("AAPL", "1d", "1m")
+        data = fetch_candles("AAPL", "1d", "1m")
 
         assert len(data) == 3
-        assert data.bid is None  # bid/ask fetched separately via _fetch_bid_ask
+        assert data.bid is None  # bid/ask fetched separately via fetch_bid_ask
         assert data.ask is None
         assert data.last == 102.0
 
     def test_empty_history_returns_empty(self):
         self.mock_ticker.history.return_value = pd.DataFrame()
 
-        data = _fetch_candles("AAPL", "1d", "1m")
+        data = fetch_candles("AAPL", "1d", "1m")
 
         assert len(data) == 0
         assert data.bid is None
@@ -176,14 +178,14 @@ class TestFetchCandles:
         )
         self.mock_ticker.history.return_value = hist
 
-        data = _fetch_candles("AAPL", "1d", "1m")
+        data = fetch_candles("AAPL", "1d", "1m")
 
         assert data.volumes[0] == 0.0
 
     def test_dates_formatted_correctly(self):
         self.mock_ticker.history.return_value = self._make_hist(1)
 
-        data = _fetch_candles("AAPL", "1d", "1m")
+        data = fetch_candles("AAPL", "1d", "1m")
 
         assert data.dates[0].startswith("2025-03-01")
         assert len(data.dates[0]) == 16  # "YYYY-MM-DD HH:MM"
@@ -199,7 +201,7 @@ class TestFetchBidAsk:
 
     def test_returns_bid_ask(self):
         self.mock_ticker.info = {"bid": 101.5, "ask": 102.5}
-        bid, ask = _fetch_bid_ask("AAPL")
+        bid, ask = fetch_bid_ask("AAPL")
         assert bid == 101.5
         assert ask == 102.5
 
@@ -208,13 +210,13 @@ class TestFetchBidAsk:
         # Regression: Yahoo reports bid 0 outside market hours, which showed
         # as "Bid: 0.00" with a spread equal to the ask.
         self.mock_ticker.info = {"bid": bad, "ask": 102.5}
-        assert _fetch_bid_ask("AAPL") == (None, 102.5)
+        assert fetch_bid_ask("AAPL") == (None, 102.5)
 
     def test_returns_none_on_exception(self):
         type(self.mock_ticker).info = property(
             lambda self: (_ for _ in ()).throw(Exception("network error"))
         )
-        bid, ask = _fetch_bid_ask("AAPL")
+        bid, ask = fetch_bid_ask("AAPL")
         assert bid is None
         assert ask is None
 
@@ -258,7 +260,7 @@ class TestCandleChartScreenInit:
 class TestCandleChartScreenCursor:
     def _make_screen(self, n=5) -> CandleChartScreen:
         screen = CandleChartScreen("AAPL")
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=[f"2025-03-{i + 1:02d} 09:30" for i in range(n)],
             opens=[100.0] * n,
             highs=[105.0] * n,
@@ -343,7 +345,7 @@ class TestCandleChartScreenZoom:
     def test_zoom_in_decrements_index(self):
         screen = CandleChartScreen("AAPL")
         screen._zoom_idx = 3
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=[_recent_cursor_date()],  # within 5m retention window
             opens=[100.0],
             highs=[105.0],
@@ -359,7 +361,7 @@ class TestCandleChartScreenZoom:
         """Zoom-in is blocked when cursor date exceeds the new interval's retention."""
         screen = CandleChartScreen("AAPL")
         screen._zoom_idx = 3  # 1M 15m; zoom-in targets 5D 5m (5m, 60-day retention)
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=["2022-01-10 09:30"],  # ~4 years ago, outside 60-day retention
             opens=[100.0],
             highs=[105.0],
@@ -385,7 +387,7 @@ class TestCandleChartScreenZoom:
     def test_zoom_out_increments_index(self):
         screen = CandleChartScreen("AAPL")
         screen._zoom_idx = 3
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=["2025-03-01 09:30"],
             opens=[100.0],
             highs=[105.0],
@@ -408,7 +410,7 @@ class TestCandleChartScreenZoom:
         screen = CandleChartScreen("AAPL")
         screen._zoom_idx = 3
         cursor_date = _recent_cursor_date()
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=[cursor_date],
             opens=[100.0],
             highs=[105.0],
@@ -426,7 +428,7 @@ class TestCandleChartScreenZoom:
     def test_zoom_restarts_timer(self):
         screen = CandleChartScreen("AAPL")
         screen._zoom_idx = 3
-        screen._data = _CandleData(
+        screen._data = CandleData(
             dates=[_recent_cursor_date()],
             opens=[100.0],
             highs=[105.0],
@@ -489,7 +491,7 @@ class TestApplyData:
 
     def test_apply_data_stores_data(self):
         screen = self._make_screen()
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30", "2025-03-02 09:30"],
             opens=[100.0, 101.0],
             highs=[105.0, 106.0],
@@ -503,7 +505,7 @@ class TestApplyData:
 
     def test_apply_data_snaps_cursor_to_zoom_target(self):
         screen = self._make_screen()
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30", "2025-03-02 09:30", "2025-03-03 09:30"],
             opens=[100.0] * 3,
             highs=[105.0] * 3,
@@ -518,7 +520,7 @@ class TestApplyData:
     def test_apply_data_clamps_cursor_if_out_of_range(self):
         screen = self._make_screen()
         screen._cursor = 99
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30", "2025-03-02 09:30"],
             opens=[100.0] * 2,
             highs=[105.0] * 2,
@@ -533,7 +535,7 @@ class TestApplyData:
     def test_apply_data_discards_stale_zoom_idx(self):
         screen = self._make_screen()
         screen._zoom_idx = 4  # current zoom level
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30"],
             opens=[100.0],
             highs=[105.0],
@@ -550,7 +552,7 @@ class TestApplyData:
 
     def test_apply_data_calls_redraw(self):
         screen = self._make_screen()
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30"],
             opens=[100.0],
             highs=[105.0],
@@ -579,12 +581,12 @@ class TestZoomLevels:
 
 
 # ---------------------------------------------------------------------------
-# _CandleData methods: _ohlcv_fields, prepend, append_from
+# CandleData methods: _ohlcv_fields, prepend, append_from
 # ---------------------------------------------------------------------------
 
 
-def _make_candle_data(n: int = 3, start_close: float = 100.0) -> _CandleData:
-    return _CandleData(
+def _make_candle_data(n: int = 3, start_close: float = 100.0) -> CandleData:
+    return CandleData(
         dates=[f"2025-03-{i + 1:02d} 09:30" for i in range(n)],
         opens=[start_close] * n,
         highs=[start_close + 5] * n,
@@ -604,7 +606,7 @@ class TestCandleDataMethods:
 
     def test_prepend_adds_candles_at_front(self):
         data = _make_candle_data(3)
-        older = _CandleData(
+        older = CandleData(
             dates=["2025-02-26 09:30", "2025-02-27 09:30"],
             opens=[90.0, 91.0],
             highs=[95.0, 96.0],
@@ -619,7 +621,7 @@ class TestCandleDataMethods:
 
     def test_prepend_with_n_less_than_other_length(self):
         data = _make_candle_data(3)
-        older = _CandleData(
+        older = CandleData(
             dates=["2025-02-25 09:30", "2025-02-26 09:30"],
             opens=[90.0, 91.0],
             highs=[95.0, 96.0],
@@ -662,7 +664,7 @@ class TestDrawCandles:
     def test_draw_candles_calls_plot_for_up_candles(self):
         from stonks_cli.chart import _draw_candles
 
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30"],
             opens=[100.0],
             highs=[105.0],
@@ -677,7 +679,7 @@ class TestDrawCandles:
     def test_draw_candles_calls_plot_for_down_candles(self):
         from stonks_cli.chart import _draw_candles
 
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30"],
             opens=[105.0],
             highs=[107.0],
@@ -692,7 +694,7 @@ class TestDrawCandles:
     def test_draw_candles_mixed_up_and_down(self):
         from stonks_cli.chart import _draw_candles
 
-        data = _CandleData(
+        data = CandleData(
             dates=["2025-03-01 09:30", "2025-03-02 09:30"],
             opens=[100.0, 105.0],
             highs=[107.0, 110.0],
@@ -708,14 +710,14 @@ class TestDrawCandles:
     def test_draw_candles_empty_data_no_plot(self):
         from stonks_cli.chart import _draw_candles
 
-        data = _CandleData()
+        data = CandleData()
         plt = self._make_plt()
         _draw_candles(plt, data)
         plt.plot.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
-# _fetch_candles with start/end date range
+# fetch_candles with start/end date range
 # ---------------------------------------------------------------------------
 
 
@@ -742,14 +744,14 @@ class TestFetchCandlesWithDateRange:
 
     def test_fetch_with_start_and_end(self):
         self.mock_ticker.history.return_value = self._make_hist(2)
-        data = _fetch_candles("AAPL", "1y", "1d", start="2025-03-01", end="2025-03-03")
+        data = fetch_candles("AAPL", "1y", "1d", start="2025-03-01", end="2025-03-03")
         assert len(data) == 2
         assert data.last == 102.0
 
     def test_fetch_with_start_and_end_sets_last(self):
         """data.last is set when closes are non-empty."""
         self.mock_ticker.history.return_value = self._make_hist(3)
-        data = _fetch_candles("AAPL", "1y", "1d", start="2025-01-01", end="2025-04-01")
+        data = fetch_candles("AAPL", "1y", "1d", start="2025-01-01", end="2025-04-01")
         assert data.last == 102.0
 
 
@@ -766,7 +768,7 @@ class TestPrependData:
 
     def test_prepend_data_adds_older_candles(self):
         screen = self._make_screen()
-        older = _CandleData(
+        older = CandleData(
             dates=["2025-02-26 09:30", "2025-02-27 09:30"],
             opens=[90.0, 91.0],
             highs=[95.0, 96.0],
@@ -782,7 +784,7 @@ class TestPrependData:
     def test_prepend_data_shifts_cursor(self):
         screen = self._make_screen()
         screen._cursor = 1
-        older = _CandleData(
+        older = CandleData(
             dates=["2025-02-26 09:30"],
             opens=[90.0],
             highs=[95.0],
@@ -797,7 +799,7 @@ class TestPrependData:
     def test_prepend_data_no_change_if_no_new_dates_before_current(self):
         screen = self._make_screen()
         original_first = screen._data.dates[0]
-        later = _CandleData(
+        later = CandleData(
             dates=["2025-03-10 09:30"],  # after current first date
             opens=[110.0],
             highs=[115.0],
@@ -813,12 +815,12 @@ class TestPrependData:
     def test_prepend_data_empty_new_data(self):
         screen = self._make_screen()
         with patch.object(screen, "_redraw") as mock_redraw:
-            screen._prepend_data(_CandleData())
+            screen._prepend_data(CandleData())
         mock_redraw.assert_not_called()
 
     def test_prepend_data_empty_existing_data(self):
         screen = CandleChartScreen("AAPL")
-        screen._data = _CandleData()
+        screen._data = CandleData()
         older = _make_candle_data(2)
         with patch.object(screen, "_redraw") as mock_redraw:
             screen._prepend_data(older)
@@ -833,7 +835,7 @@ class TestAppendData:
 
     def test_append_data_adds_newer_candles(self):
         screen = self._make_screen()
-        newer = _CandleData(
+        newer = CandleData(
             dates=["2025-03-10 09:30", "2025-03-11 09:30"],
             opens=[110.0, 111.0],
             highs=[115.0, 116.0],
@@ -851,7 +853,7 @@ class TestAppendData:
         screen = self._make_screen()
         last_date = screen._data.dates[-1]
         # These candles overlap with existing data
-        overlap = _CandleData(
+        overlap = CandleData(
             dates=[last_date, "2025-03-10 09:30"],  # first is duplicate
             opens=[100.0, 110.0],
             highs=[105.0, 115.0],
@@ -868,12 +870,12 @@ class TestAppendData:
     def test_append_data_empty_new_data(self):
         screen = self._make_screen()
         with patch.object(screen, "_redraw") as mock_redraw:
-            screen._append_data(_CandleData())
+            screen._append_data(CandleData())
         mock_redraw.assert_not_called()
 
     def test_append_data_empty_existing_data(self):
         screen = CandleChartScreen("AAPL")
-        screen._data = _CandleData()
+        screen._data = CandleData()
         with patch.object(screen, "_redraw") as mock_redraw:
             screen._append_data(_make_candle_data(2))
         mock_redraw.assert_not_called()
@@ -887,12 +889,12 @@ class TestAppendData:
 class TestMaybePrefetch:
     def _screen_with_historical_zoom(self) -> CandleChartScreen:
         """Return a screen at a zoom level that supports historical intervals."""
-        from stonks_cli.chart import _HISTORICAL_INTERVALS
+        from stonks_cli.candles import HISTORICAL_INTERVALS
 
         screen = CandleChartScreen("AAPL")
         # Find a zoom level using a historical interval
         for idx, level in enumerate(_ZOOM_LEVELS):
-            if level[2] in _HISTORICAL_INTERVALS:
+            if level[2] in HISTORICAL_INTERVALS:
                 screen._zoom_idx = idx
                 break
         screen._data = _make_candle_data(5)
@@ -900,11 +902,11 @@ class TestMaybePrefetch:
 
     def _screen_with_non_historical_zoom(self) -> CandleChartScreen:
         """Return a screen at a zoom level without historical interval support."""
-        from stonks_cli.chart import _HISTORICAL_INTERVALS
+        from stonks_cli.candles import HISTORICAL_INTERVALS
 
         screen = CandleChartScreen("AAPL")
         for idx, level in enumerate(_ZOOM_LEVELS):
-            if level[2] not in _HISTORICAL_INTERVALS:
+            if level[2] not in HISTORICAL_INTERVALS:
                 screen._zoom_idx = idx
                 break
         screen._data = _make_candle_data(5)
@@ -1231,7 +1233,7 @@ async def test_candle_chart_worker_thread_load_data_success():
             app.push_screen(screen)
             await pilot.pause()
 
-        with patch("stonks_cli.chart._fetch_candles", return_value=result_data):
+        with patch("stonks_cli.chart.fetch_candles", return_value=result_data):
             with patch.object(screen, "_call_from_thread_if_running") as mock_call:
                 CandleChartScreen._load_data.__wrapped__(screen)
                 assert mock_call.called
@@ -1255,7 +1257,7 @@ async def test_candle_chart_worker_thread_load_data_error():
             await pilot.pause()
 
         err = RuntimeError("network")
-        with patch("stonks_cli.chart._fetch_candles", side_effect=err):
+        with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, "_call_from_thread_if_running") as mock_call:
                 CandleChartScreen._load_data.__wrapped__(screen)
                 mock_call.assert_not_called()
@@ -1276,7 +1278,7 @@ async def test_candle_chart_prefetch_history_worker_empty_data():
             app.push_screen(screen)
             await pilot.pause()
 
-        screen._data = _CandleData()  # empty
+        screen._data = CandleData()  # empty
         screen._prefetching = True
 
         calls = []
@@ -1307,7 +1309,7 @@ async def test_candle_chart_prefetch_future_worker_empty_data():
             app.push_screen(screen)
             await pilot.pause()
 
-        screen._data = _CandleData()  # empty
+        screen._data = CandleData()  # empty
         screen._prefetching = True
 
         calls = []
@@ -1404,7 +1406,7 @@ async def test_redraw_with_y_scale_active():
 @pytest.mark.asyncio
 async def test_prefetch_history_worker_with_data():
     """_prefetch_history worker calls _prepend_data when fetch succeeds."""
-    from stonks_cli.chart import _HISTORICAL_INTERVALS
+    from stonks_cli.candles import HISTORICAL_INTERVALS
 
     app = _make_app_for_chart()
 
@@ -1416,7 +1418,7 @@ async def test_prefetch_history_worker_with_data():
             patch.object(CandleChartScreen, "_refresh_bid_ask"),
         ):
             for idx, level in enumerate(_ZOOM_LEVELS):
-                if level[2] in _HISTORICAL_INTERVALS:
+                if level[2] in HISTORICAL_INTERVALS:
                     screen._zoom_idx = idx
                     break
             app.push_screen(screen)
@@ -1432,7 +1434,7 @@ async def test_prefetch_history_worker_with_data():
             calls.append((fn, args))
 
         cftir = "_call_from_thread_if_running"
-        with patch("stonks_cli.chart._fetch_candles", return_value=older):
+        with patch("stonks_cli.chart.fetch_candles", return_value=older):
             with patch.object(screen, cftir, side_effect=record_call):
                 CandleChartScreen._prefetch_history.__wrapped__(screen)
 
@@ -1442,7 +1444,7 @@ async def test_prefetch_history_worker_with_data():
 @pytest.mark.asyncio
 async def test_prefetch_history_worker_fetch_error():
     """_prefetch_history worker resets _prefetching on exception."""
-    from stonks_cli.chart import _HISTORICAL_INTERVALS
+    from stonks_cli.candles import HISTORICAL_INTERVALS
 
     app = _make_app_for_chart()
 
@@ -1454,7 +1456,7 @@ async def test_prefetch_history_worker_fetch_error():
             patch.object(CandleChartScreen, "_refresh_bid_ask"),
         ):
             for idx, level in enumerate(_ZOOM_LEVELS):
-                if level[2] in _HISTORICAL_INTERVALS:
+                if level[2] in HISTORICAL_INTERVALS:
                     screen._zoom_idx = idx
                     break
             app.push_screen(screen)
@@ -1470,7 +1472,7 @@ async def test_prefetch_history_worker_fetch_error():
 
         cftir = "_call_from_thread_if_running"
         err = RuntimeError("error")
-        with patch("stonks_cli.chart._fetch_candles", side_effect=err):
+        with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, cftir, side_effect=record_call):
                 CandleChartScreen._prefetch_history.__wrapped__(screen)
 
@@ -1480,7 +1482,7 @@ async def test_prefetch_history_worker_fetch_error():
 @pytest.mark.asyncio
 async def test_prefetch_future_worker_with_data():
     """_prefetch_future worker calls _append_data when fetch succeeds."""
-    from stonks_cli.chart import _HISTORICAL_INTERVALS
+    from stonks_cli.candles import HISTORICAL_INTERVALS
 
     app = _make_app_for_chart()
 
@@ -1492,14 +1494,14 @@ async def test_prefetch_future_worker_with_data():
             patch.object(CandleChartScreen, "_refresh_bid_ask"),
         ):
             for idx, level in enumerate(_ZOOM_LEVELS):
-                if level[2] in _HISTORICAL_INTERVALS:
+                if level[2] in HISTORICAL_INTERVALS:
                     screen._zoom_idx = idx
                     break
             app.push_screen(screen)
             await pilot.pause()
 
         screen._data = _make_candle_data(5)
-        newer = _CandleData(
+        newer = CandleData(
             dates=["2025-03-20 09:30", "2025-03-21 09:30"],
             opens=[110.0, 111.0],
             highs=[115.0, 116.0],
@@ -1514,7 +1516,7 @@ async def test_prefetch_future_worker_with_data():
             calls.append((fn, args))
 
         cftir = "_call_from_thread_if_running"
-        with patch("stonks_cli.chart._fetch_candles", return_value=newer):
+        with patch("stonks_cli.chart.fetch_candles", return_value=newer):
             with patch.object(screen, cftir, side_effect=record_call):
                 CandleChartScreen._prefetch_future.__wrapped__(screen)
 
@@ -1524,7 +1526,7 @@ async def test_prefetch_future_worker_with_data():
 @pytest.mark.asyncio
 async def test_prefetch_future_worker_fetch_error():
     """_prefetch_future worker resets _prefetching on exception."""
-    from stonks_cli.chart import _HISTORICAL_INTERVALS
+    from stonks_cli.candles import HISTORICAL_INTERVALS
 
     app = _make_app_for_chart()
 
@@ -1536,7 +1538,7 @@ async def test_prefetch_future_worker_fetch_error():
             patch.object(CandleChartScreen, "_refresh_bid_ask"),
         ):
             for idx, level in enumerate(_ZOOM_LEVELS):
-                if level[2] in _HISTORICAL_INTERVALS:
+                if level[2] in HISTORICAL_INTERVALS:
                     screen._zoom_idx = idx
                     break
             app.push_screen(screen)
@@ -1552,7 +1554,7 @@ async def test_prefetch_future_worker_fetch_error():
 
         cftir = "_call_from_thread_if_running"
         err = RuntimeError("error")
-        with patch("stonks_cli.chart._fetch_candles", side_effect=err):
+        with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, cftir, side_effect=record_call):
                 CandleChartScreen._prefetch_future.__wrapped__(screen)
 

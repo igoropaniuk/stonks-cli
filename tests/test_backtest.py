@@ -575,19 +575,19 @@ class TestRunBacktest:
 class TestClosestDateIndexEdge:
     def test_target_after_last_date_bisect_idx_at_end(self):
         """When bisect returns idx == len(dates), we return len(dates)-1."""
-        from stonks_cli.chart import _closest_date_index
+        from stonks_cli.candles import closest_date_index
 
         dates = ["2025-01-01", "2025-01-02"]
-        assert _closest_date_index(dates, "2025-01-10") == 1
+        assert closest_date_index(dates, "2025-01-10") == 1
 
     def test_target_between_two_dates_returns_lower_neighbour(self):
         """When target falls strictly between two dates, lower neighbour is returned."""
-        from stonks_cli.chart import _closest_date_index
+        from stonks_cli.candles import closest_date_index
 
         dates = ["2025-01-01", "2025-01-03", "2025-01-07"]
         # "2025-01-06" is closer to index 2 ("2025-01-07") but the implementation
         # uses floor/bisect-left behaviour and returns the lower neighbour.
-        assert _closest_date_index(dates, "2025-01-06") == 1
+        assert closest_date_index(dates, "2025-01-06") == 1
 
 
 class TestBondsExcluded:

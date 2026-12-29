@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import bisect
 import logging
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from textual import work
@@ -15,9 +13,15 @@ from textual.timer import Timer
 from textual.widgets import Footer, Label, Static
 from textual_plotext import PlotextPlot
 
-from stonks_cli import yahoo
+from stonks_cli.candles import (
+    HISTORICAL_INTERVALS,
+    INTERVAL_RETENTION_DAYS,
+    CandleData,
+    closest_date_index,
+    fetch_bid_ask,
+    fetch_candles,
+)
 from stonks_cli.formatting import nice_yticks as _nice_yticks
-from stonks_cli.quote import valid_price
 from stonks_cli.tui_helpers import ThreadGuardMixin
 
 logger = logging.getLogger(__name__)
@@ -53,112 +57,8 @@ _ZOOM_LEVELS: list[tuple[str, str, str, int, int]] = [
 ]
 _DEFAULT_ZOOM = 2  # "5D 5m"
 
-# Intervals for which yfinance can return data for arbitrary historical dates
-# (centred-window fetches).  1h supports up to ~730 days back; daily/weekly
-# are unlimited.
-_HISTORICAL_INTERVALS = {"1h", "1d", "1wk"}
-
-# Maximum days of history yfinance provides per interval (intraday only).
-# Intervals absent from this dict have effectively unlimited history.
-_INTERVAL_RETENTION_DAYS: dict[str, int] = {
-    "1m": 7,
-    "2m": 60,
-    "5m": 60,
-    "15m": 60,
-    "1h": 730,
-}
-
 # Y-axis zoom: each up/down press multiplies/divides the range by this factor.
 _Y_SCALE_STEP = 1.25
-
-
-@dataclass
-class _CandleData:
-    """Parsed OHLCV candle data ready for display."""
-
-    dates: list[str] = field(default_factory=list)
-    opens: list[float] = field(default_factory=list)
-    highs: list[float] = field(default_factory=list)
-    lows: list[float] = field(default_factory=list)
-    closes: list[float] = field(default_factory=list)
-    volumes: list[float] = field(default_factory=list)
-    bid: float | None = None
-    ask: float | None = None
-    last: float | None = None
-
-    def __len__(self) -> int:
-        return len(self.dates)
-
-    def _ohlcv_fields(self) -> tuple[list, list, list, list, list, list]:
-        """Return all six OHLCV list fields as a tuple."""
-        return self.dates, self.opens, self.highs, self.lows, self.closes, self.volumes
-
-    def prepend(self, other: "_CandleData", n: int) -> None:
-        """Prepend the first *n* candles from *other*."""
-        for mine, theirs in zip(self._ohlcv_fields(), other._ohlcv_fields()):
-            mine[:0] = theirs[:n]
-
-    def append_from(self, candles: list[tuple]) -> None:
-        """Append pre-filtered candle tuples ``(date, o, h, l, c, v)``."""
-        if not candles:
-            return
-        dates, opens, highs, lows, closes, volumes = zip(*candles)
-        self.dates += list(dates)
-        self.opens += list(opens)
-        self.highs += list(highs)
-        self.lows += list(lows)
-        self.closes += list(closes)
-        self.volumes += list(volumes)
-
-
-def _fetch_candles(
-    symbol: str,
-    period: str,
-    interval: str,
-    start: str | None = None,
-    end: str | None = None,
-) -> _CandleData:
-    """Fetch OHLCV candle data from yfinance."""
-    ticker = yahoo.TickerData(symbol)
-    if start and end:
-        hist = ticker.history(start=start, end=end, interval=interval)
-    else:
-        hist = ticker.history(period=period, interval=interval)
-
-    data = _CandleData()
-    if hist.empty:
-        return data
-
-    data.dates = [ts.strftime("%Y-%m-%d %H:%M") for ts in hist.index]
-    data.opens = hist["Open"].astype(float).tolist()
-    data.highs = hist["High"].astype(float).tolist()
-    data.lows = hist["Low"].astype(float).tolist()
-    data.closes = hist["Close"].astype(float).tolist()
-    data.volumes = (
-        hist["Volume"].astype(float).tolist()
-        if "Volume" in hist.columns
-        else [0.0] * len(hist)
-    )
-
-    if data.closes:
-        data.last = data.closes[-1]
-
-    return data
-
-
-def _fetch_bid_ask(symbol: str) -> tuple[float | None, float | None]:
-    """Fetch current bid/ask prices for *symbol* via ticker.info.
-
-    This is a separate, slow call (yfinance scrapes a different endpoint)
-    and should only be made on mount or zoom changes, not on every refresh.
-    Returns (bid, ask), either of which may be None.
-    """
-    try:
-        info = yahoo.TickerData(symbol).info
-        return valid_price(info.get("bid")), valid_price(info.get("ask"))
-    except Exception:  # noqa: BLE001
-        logger.debug("Failed to fetch bid/ask for %s", symbol)
-        return None, None
 
 
 _NAN = float("nan")
@@ -168,7 +68,7 @@ _COLOR_UP = (0, 200, 0)
 _COLOR_DOWN = (200, 0, 0)
 
 
-def _draw_candles(plt, data: _CandleData) -> None:
+def _draw_candles(plt, data: CandleData) -> None:
     """Draw candlesticks at sequential integer x positions.
 
     Each candle is a wick (high-low) and body (open-close).  To avoid
@@ -207,19 +107,6 @@ def _draw_candles(plt, data: _CandleData) -> None:
         plt.plot(up_bx, up_by, color=_COLOR_UP, marker="hd")
     if dn_bx:
         plt.plot(dn_bx, dn_by, color=_COLOR_DOWN, marker="hd")
-
-
-def _closest_date_index(dates: list[str], target: str) -> int:
-    """Return the index of the date closest to *target* (bisect on sorted dates)."""
-    idx = bisect.bisect_left(dates, target)
-    if idx == 0:
-        return 0
-    if idx >= len(dates):
-        return len(dates) - 1
-    # Return whichever neighbour is lexicographically closer
-    if (target >= dates[idx - 1]) and (target <= dates[idx]):
-        return idx - 1 if (target < dates[idx]) else idx
-    return idx
 
 
 def _format_date_labels(dates: list[str], interval: str) -> list[str]:
@@ -293,7 +180,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         super().__init__()
         self._symbol = symbol.upper()
         self._zoom_idx = _DEFAULT_ZOOM
-        self._data = _CandleData()
+        self._data = CandleData()
         self._cursor = -1  # -1 means "last candle"
         self._refresh_timer: Timer | None = None
         self._bid_ask_timer: Timer | None = None
@@ -325,7 +212,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             self._refresh_timer.stop()
         _, _, interval, _, refresh_secs = _ZOOM_LEVELS[self._zoom_idx]
 
-        if interval in _HISTORICAL_INTERVALS:
+        if interval in HISTORICAL_INTERVALS:
             # Refresh centered on the current cursor so the view doesn't jump
             # when the user is looking at historical data.
             def _refresh() -> None:
@@ -338,7 +225,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     @work(thread=True)
     def _refresh_bid_ask(self) -> None:
         """Fetch bid/ask in a background thread and update _data in place."""
-        bid, ask = _fetch_bid_ask(self._symbol)
+        bid, ask = fetch_bid_ask(self._symbol)
         self._call_from_thread_if_running(self._apply_bid_ask, bid, ask)
 
     def _apply_bid_ask(self, bid: float | None, ask: float | None) -> None:
@@ -358,15 +245,15 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         _, period, interval, span_days, _ = _ZOOM_LEVELS[zoom_idx]
         effective_target = zoom_target
         try:
-            data = _CandleData()
-            if zoom_target and interval in _HISTORICAL_INTERVALS:
+            data = CandleData()
+            if zoom_target and interval in HISTORICAL_INTERVALS:
                 # Fetch a window centred on the cursor date so historical data
                 # (e.g. 2022) is visible even on a "1Y" or "6M" zoom level.
                 target_dt = datetime.strptime(zoom_target[:10], "%Y-%m-%d")
                 half = timedelta(days=span_days // 2)
                 start = (target_dt - half).strftime("%Y-%m-%d")
                 end = (target_dt + half + timedelta(days=1)).strftime("%Y-%m-%d")
-                data = _fetch_candles(
+                data = fetch_candles(
                     self._symbol, period, interval, start=start, end=end
                 )
             if not data.dates:
@@ -374,7 +261,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
                 # not applicable -- fall back to the most-recent period, but
                 # don't try to snap the cursor to the old historical date.
                 effective_target = None
-                data = _fetch_candles(self._symbol, period, interval)
+                data = fetch_candles(self._symbol, period, interval)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to fetch candles for %s: %s", self._symbol, exc)
             return
@@ -384,7 +271,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
 
     def _apply_data(
         self,
-        data: _CandleData,
+        data: CandleData,
         zoom_target: str | None = None,
         zoom_idx: int = -1,
     ) -> None:
@@ -394,7 +281,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         self._data = data
         # After a zoom, snap cursor to the closest date to the old position.
         if zoom_target and data.dates:
-            self._cursor = _closest_date_index(data.dates, zoom_target)
+            self._cursor = closest_date_index(data.dates, zoom_target)
         elif self._cursor >= len(data):
             self._cursor = len(data) - 1
         self._redraw()
@@ -411,7 +298,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             return len(self._data) - 1
         return min(self._cursor, len(self._data) - 1)
 
-    def _update_info_bars(self, data: _CandleData, idx: int) -> None:
+    def _update_info_bars(self, data: CandleData, idx: int) -> None:
         """Update the OHLC, bid/ask, and zoom label bars."""
         ohlc_bar = self.query_one("#ohlc-bar", Static)
         if data.dates:
@@ -461,7 +348,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             "  <-/-> navigate  |  +/- zoom  |  up/down y-axis  |  Home/End first/last"
         )
 
-    def _update_chart(self, data: _CandleData, idx: int) -> None:
+    def _update_chart(self, data: CandleData, idx: int) -> None:
         """Render the candlestick chart widget."""
         chart = self.query_one("#candle-chart", PlotextPlot)
         plt = chart.plt
@@ -485,14 +372,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         win_start = max(0, idx - half_win)
         win_end = min(n_total, win_start + max_candles)
         win_start = max(0, win_end - max_candles)
-        view = _CandleData(
-            dates=data.dates[win_start:win_end],
-            opens=data.opens[win_start:win_end],
-            highs=data.highs[win_start:win_end],
-            lows=data.lows[win_start:win_end],
-            closes=data.closes[win_start:win_end],
-            volumes=data.volumes[win_start:win_end],
-        )
+        view = data.window(win_start, win_end)
         cursor_in_view = idx - win_start
         n = len(view.dates)
 
@@ -595,7 +475,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     def _cursor_within_retention(self, new_idx: int) -> bool:
         """Return False if cursor is outside the new zoom level's retention window."""
         _, _, new_interval, _, _ = _ZOOM_LEVELS[new_idx]
-        max_days = _INTERVAL_RETENTION_DAYS.get(new_interval)
+        max_days = INTERVAL_RETENTION_DAYS.get(new_interval)
         if max_days is None:
             return True  # unlimited history (daily / weekly)
         zoom_target = self._cursor_date()
@@ -642,7 +522,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     def _maybe_prefetch_history(self) -> None:
         """Kick off a history prefetch if the current zoom supports it."""
         _, _, interval, _, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if interval not in _HISTORICAL_INTERVALS:
+        if interval not in HISTORICAL_INTERVALS:
             return
         if self._prefetching:
             return
@@ -664,7 +544,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             end_dt = datetime.strptime(end_str, "%Y-%m-%d")
             start_dt = end_dt - timedelta(days=span_days)
             start_str = start_dt.strftime("%Y-%m-%d")
-            new_data = _fetch_candles(
+            new_data = fetch_candles(
                 self._symbol, period, interval, start=start_str, end=end_str
             )
         except Exception as exc:  # noqa: BLE001
@@ -673,17 +553,12 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             return
         self._call_from_thread_if_running(self._prepend_data, new_data)
 
-    def _prepend_data(self, new_data: _CandleData) -> None:
+    def _prepend_data(self, new_data: CandleData) -> None:
         """Prepend *new_data* candles that predate the current dataset."""
         self._prefetching = False
-        if not new_data.dates or not self._data.dates:
-            return
-        current_first = self._data.dates[0]
-        # Keep only candles strictly before the current first date (no duplicates).
-        n_new = sum(1 for d in new_data.dates if d < current_first)
+        n_new = self._data.prepend_older(new_data)
         if n_new == 0:
             return
-        self._data.prepend(new_data, n_new)
         # Shift the cursor so it still points at the same candle.
         if self._cursor >= 0:
             self._cursor += n_new
@@ -692,7 +567,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     def _maybe_prefetch_future(self) -> None:
         """Kick off a future prefetch if the current zoom supports it."""
         _, _, interval, _, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if interval not in _HISTORICAL_INTERVALS:
+        if interval not in HISTORICAL_INTERVALS:
             return
         if self._prefetching:
             return
@@ -713,7 +588,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             start_str = last_date[:10]
             start_dt = datetime.strptime(start_str, "%Y-%m-%d")
             end_str = (start_dt + timedelta(days=span_days)).strftime("%Y-%m-%d")
-            new_data = _fetch_candles(
+            new_data = fetch_candles(
                 self._symbol, period, interval, start=start_str, end=end_str
             )
         except Exception as exc:  # noqa: BLE001
@@ -722,24 +597,8 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             return
         self._call_from_thread_if_running(self._append_data, new_data)
 
-    def _append_data(self, new_data: _CandleData) -> None:
+    def _append_data(self, new_data: CandleData) -> None:
         """Append *new_data* candles that postdate the current dataset."""
         self._prefetching = False
-        if not new_data.dates or not self._data.dates:
-            return
-        current_last = self._data.dates[-1]
-        # Keep only candles strictly after the current last date (no duplicates).
-        new_candles = [
-            (d, o, h, lo, c, v)
-            for d, o, h, lo, c, v in zip(
-                new_data.dates,
-                new_data.opens,
-                new_data.highs,
-                new_data.lows,
-                new_data.closes,
-                new_data.volumes,
-            )
-            if d > current_last
-        ]
-        self._data.append_from(new_candles)
-        self._redraw()
+        if self._data.append_newer(new_data):
+            self._redraw()
