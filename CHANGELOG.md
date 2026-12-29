@@ -59,8 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A zero price from Yahoo or CoinGecko now counts as missing instead of
-  showing as a 100% loss: the row shows N/A, and crypto falls back from
-  CoinGecko to Yahoo.
+  showing as a 100% loss: the next source is tried (Yahoo's daily price
+  after its minute bars, Yahoo after CoinGecko), and the row shows N/A
+  only when none has a price.
 - The candle chart no longer shows `Bid: 0.00` and a spread equal to the
   ask when Yahoo reports no bid, as it does outside market hours.
 - The log no longer grows by megabytes a day. stonks-cli stopped using

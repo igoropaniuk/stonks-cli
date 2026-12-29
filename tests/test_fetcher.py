@@ -1243,6 +1243,22 @@ class TestFetchBestEquityPrices:
 
         assert "DEAD" not in result
 
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("inf")])
+    @patch(_CURRENT_SESSION, return_value="regular")
+    @patch("stonks_cli.yahoo.yf.download")
+    def test_unusable_extended_close_falls_through_to_daily(
+        self, mock_dl, _cs, bad, fetcher: PriceFetcher
+    ):
+        """Regression: a 0 minute close counted as found and skipped the
+        daily tier; the quote chain then cleared it, leaving N/A."""
+        mock_dl.side_effect = [
+            _extended_close_df({"AAPL": bad}),
+            _close_df({"AAPL": 150.0}, date="2026-03-21"),
+        ]
+        with patch("stonks_cli.fetcher.pd.Timestamp.now", return_value=_FROZEN_NOW):
+            result = fetcher.fetch_best_equity_prices(["AAPL"])
+        assert result == {"AAPL": (150.0, "regular")}
+
     def test_mixed_tiers(self, fetcher: PriceFetcher):
         fetcher.fetch_extended_prices = MagicMock(
             return_value={"AAPL": (175.0, "regular")}

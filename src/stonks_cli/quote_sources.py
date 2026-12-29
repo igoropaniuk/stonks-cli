@@ -140,7 +140,14 @@ class BondQuotes:
         wanted = {sym: self._bonds[sym] for sym in symbols if sym in self._bonds}
         if not wanted:
             return {}
-        return dict(self._fetcher.fetch_quotes(wanted))
+        # A BondQuote always carries a price, so one whose price is unusable
+        # (a manual price of .inf, say) is dropped: the bond then reads as
+        # unpriced instead of as a quote without a price.
+        return {
+            sym: quote
+            for sym, quote in self._fetcher.fetch_quotes(wanted).items()
+            if valid_price(quote.price) is not None
+        }
 
 
 def _checked(quote: Quote) -> Quote:
