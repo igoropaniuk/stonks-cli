@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The candle chart no longer mixes candles of two zoom levels when you zoom
+  while it is still loading earlier or later candles.
 - A holding added in the dashboard while prices are refreshing is priced
   as soon as that refresh ends, instead of at the next refresh, and the
   refresh no longer reads the portfolios while they are being edited.

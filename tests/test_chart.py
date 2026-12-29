@@ -12,6 +12,7 @@ from stonks_cli.candles import (
     closest_date_index,
     fetch_bid_ask,
     fetch_candles,
+    window_before,
 )
 from stonks_cli.chart import (
     _Y_SCALE_STEP,
@@ -898,6 +899,7 @@ class TestMaybePrefetch:
                 screen._zoom_idx = idx
                 break
         screen._data = _make_candle_data(5)
+        screen._data_zoom_idx = screen._zoom_idx
         return screen
 
     def _screen_with_non_historical_zoom(self) -> CandleChartScreen:
@@ -953,6 +955,83 @@ class TestMaybePrefetch:
             screen._maybe_prefetch_future()
         assert screen._prefetching is True
         mock_pf.assert_called_once()
+
+    @pytest.mark.parametrize("edge", ["history", "future"])
+    def test_nothing_loaded_starts_no_prefetch(self, edge):
+        screen = self._screen_with_historical_zoom()
+        screen._data = CandleData()
+        with patch.object(screen, f"_prefetch_{edge}") as mock_pf:
+            getattr(screen, f"_maybe_prefetch_{edge}")()
+        mock_pf.assert_not_called()
+        assert screen._prefetching is False
+
+    def test_prefetch_gets_its_window_from_the_ui_thread(self):
+        screen = self._screen_with_historical_zoom()
+        span = _ZOOM_LEVELS[screen._zoom_idx][3]
+        with patch.object(screen, "_prefetch_history") as mock_pf:
+            screen._maybe_prefetch_history()
+        mock_pf.assert_called_once_with(
+            screen._zoom_idx, *window_before(screen._data.dates[0], span)
+        )
+
+    @pytest.mark.parametrize("merge", ["_prepend_data", "_append_data"])
+    def test_prefetch_from_a_left_zoom_level_is_dropped(self, merge):
+        """Regression: candles prefetched before a zoom were merged into the
+        new level's candles, mixing two intervals in one chart."""
+        screen = self._screen_with_historical_zoom()
+        screen._prefetching = True
+        before = list(screen._data.dates)
+        older_or_newer = CandleData(
+            dates=["2025-01-01 09:30", "2025-12-01 09:30"],
+            opens=[1.0, 1.0],
+            highs=[1.0, 1.0],
+            lows=[1.0, 1.0],
+            closes=[1.0, 1.0],
+            volumes=[1.0, 1.0],
+        )
+        with patch.object(screen, "_redraw"):
+            getattr(screen, merge)(older_or_newer, screen._zoom_idx + 1)
+        assert screen._data.dates == before
+        assert screen._prefetching is False
+
+    @pytest.mark.parametrize("edge", ["history", "future"])
+    def test_no_prefetch_while_the_new_zoom_level_loads(self, edge):
+        """Regression: pressing Home right after a zoom fetched the new
+        level's candles next to the old level's, which were still shown."""
+        screen = self._screen_with_historical_zoom()
+        screen._data_zoom_idx = screen._zoom_idx - 1
+        with patch.object(screen, f"_prefetch_{edge}") as mock_pf:
+            getattr(screen, f"_maybe_prefetch_{edge}")()
+        mock_pf.assert_not_called()
+        assert screen._prefetching is False
+
+    @pytest.mark.parametrize("merge", ["_prepend_data", "_append_data"])
+    def test_prefetch_is_dropped_while_its_level_reloads(self, merge):
+        """Zooming away and back before a prefetch returns leaves the other
+        level's candles on screen until the reload lands."""
+        screen = self._screen_with_historical_zoom()
+        screen._data_zoom_idx = screen._zoom_idx + 1
+        screen._prefetching = True
+        before = list(screen._data.dates)
+        older_or_newer = CandleData(
+            dates=["2025-01-01 09:30", "2025-12-01 09:30"],
+            opens=[1.0, 1.0],
+            highs=[1.0, 1.0],
+            lows=[1.0, 1.0],
+            closes=[1.0, 1.0],
+            volumes=[1.0, 1.0],
+        )
+        with patch.object(screen, "_redraw"):
+            getattr(screen, merge)(older_or_newer, screen._zoom_idx)
+        assert screen._data.dates == before
+        assert screen._prefetching is False
+
+    def test_loaded_candles_record_their_zoom_level(self):
+        screen = self._screen_with_historical_zoom()
+        screen._data_zoom_idx = -1
+        with patch.object(screen, "_redraw"):
+            screen._apply_data(_make_candle_data(3), zoom_idx=screen._zoom_idx)
+        assert screen._shows(screen._zoom_idx)
 
 
 # ---------------------------------------------------------------------------
@@ -1235,7 +1314,9 @@ async def test_candle_chart_worker_thread_load_data_success():
 
         with patch("stonks_cli.chart.fetch_candles", return_value=result_data):
             with patch.object(screen, "_call_from_thread_if_running") as mock_call:
-                CandleChartScreen._load_data.__wrapped__(screen)
+                CandleChartScreen._fetch_worker.__wrapped__(
+                    screen, screen._zoom_idx, None
+                )
                 assert mock_call.called
                 args = mock_call.call_args_list[0]
                 assert args[0][0] == screen._apply_data
@@ -1259,69 +1340,10 @@ async def test_candle_chart_worker_thread_load_data_error():
         err = RuntimeError("network")
         with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, "_call_from_thread_if_running") as mock_call:
-                CandleChartScreen._load_data.__wrapped__(screen)
+                CandleChartScreen._fetch_worker.__wrapped__(
+                    screen, screen._zoom_idx, None
+                )
                 mock_call.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_candle_chart_prefetch_history_worker_empty_data():
-    """_prefetch_history worker resets _prefetching when data is empty."""
-    app = _make_app_for_chart()
-
-    async with app.run_test() as pilot:
-        screen = CandleChartScreen("AAPL")
-        with (
-            patch.object(CandleChartScreen, "_load_data"),
-            patch.object(CandleChartScreen, "_restart_timer"),
-            patch.object(CandleChartScreen, "_refresh_bid_ask"),
-        ):
-            app.push_screen(screen)
-            await pilot.pause()
-
-        screen._data = CandleData()  # empty
-        screen._prefetching = True
-
-        calls = []
-
-        def record_call(fn, *args):
-            calls.append((fn, args))
-
-        cftir = "_call_from_thread_if_running"
-        with patch.object(screen, cftir, side_effect=record_call):
-            CandleChartScreen._prefetch_history.__wrapped__(screen)
-
-        # Should have called setattr to reset _prefetching
-        assert any(fn == setattr for fn, _ in calls)
-
-
-@pytest.mark.asyncio
-async def test_candle_chart_prefetch_future_worker_empty_data():
-    """_prefetch_future worker resets _prefetching when data is empty."""
-    app = _make_app_for_chart()
-
-    async with app.run_test() as pilot:
-        screen = CandleChartScreen("AAPL")
-        with (
-            patch.object(CandleChartScreen, "_load_data"),
-            patch.object(CandleChartScreen, "_restart_timer"),
-            patch.object(CandleChartScreen, "_refresh_bid_ask"),
-        ):
-            app.push_screen(screen)
-            await pilot.pause()
-
-        screen._data = CandleData()  # empty
-        screen._prefetching = True
-
-        calls = []
-
-        def record_call(fn, *args):
-            calls.append((fn, args))
-
-        cftir = "_call_from_thread_if_running"
-        with patch.object(screen, cftir, side_effect=record_call):
-            CandleChartScreen._prefetch_future.__wrapped__(screen)
-
-        assert any(fn == setattr for fn, _ in calls)
 
 
 # ---------------------------------------------------------------------------
@@ -1436,7 +1458,9 @@ async def test_prefetch_history_worker_with_data():
         cftir = "_call_from_thread_if_running"
         with patch("stonks_cli.chart.fetch_candles", return_value=older):
             with patch.object(screen, cftir, side_effect=record_call):
-                CandleChartScreen._prefetch_history.__wrapped__(screen)
+                CandleChartScreen._prefetch_history.__wrapped__(
+                    screen, screen._zoom_idx, "2025-02-01", "2025-03-01"
+                )
 
         assert any(fn == screen._prepend_data for fn, _ in calls)
 
@@ -1474,9 +1498,11 @@ async def test_prefetch_history_worker_fetch_error():
         err = RuntimeError("error")
         with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, cftir, side_effect=record_call):
-                CandleChartScreen._prefetch_history.__wrapped__(screen)
+                CandleChartScreen._prefetch_history.__wrapped__(
+                    screen, screen._zoom_idx, "2025-02-01", "2025-03-01"
+                )
 
-        assert any(fn == setattr for fn, _ in calls)
+        assert any(fn == screen._prefetch_failed for fn, _ in calls)
 
 
 @pytest.mark.asyncio
@@ -1518,7 +1544,9 @@ async def test_prefetch_future_worker_with_data():
         cftir = "_call_from_thread_if_running"
         with patch("stonks_cli.chart.fetch_candles", return_value=newer):
             with patch.object(screen, cftir, side_effect=record_call):
-                CandleChartScreen._prefetch_future.__wrapped__(screen)
+                CandleChartScreen._prefetch_future.__wrapped__(
+                    screen, screen._zoom_idx, "2025-03-01", "2025-04-01"
+                )
 
         assert any(fn == screen._append_data for fn, _ in calls)
 
@@ -1556,9 +1584,11 @@ async def test_prefetch_future_worker_fetch_error():
         err = RuntimeError("error")
         with patch("stonks_cli.chart.fetch_candles", side_effect=err):
             with patch.object(screen, cftir, side_effect=record_call):
-                CandleChartScreen._prefetch_future.__wrapped__(screen)
+                CandleChartScreen._prefetch_future.__wrapped__(
+                    screen, screen._zoom_idx, "2025-03-01", "2025-04-01"
+                )
 
-        assert any(fn == setattr for fn, _ in calls)
+        assert any(fn == screen._prefetch_failed for fn, _ in calls)
 
 
 # ---------------------------------------------------------------------------

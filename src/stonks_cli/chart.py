@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from datetime import datetime
 
 from textual import work
 from textual.app import ComposeResult
@@ -17,30 +18,44 @@ from stonks_cli.candles import (
     HISTORICAL_INTERVALS,
     INTERVAL_RETENTION_DAYS,
     CandleData,
+    centred_window,
     closest_date_index,
     fetch_bid_ask,
     fetch_candles,
+    window_after,
+    window_before,
 )
 from stonks_cli.formatting import nice_yticks as _nice_yticks
 from stonks_cli.tui_helpers import ThreadGuardMixin
 
 logger = logging.getLogger(__name__)
 
-_themes: dict
-try:
-    from textual_plotext.plot import _themes  # type: ignore[attr-defined]  # noqa: E402
-except ImportError:  # pragma: no cover
-    _themes = {}
-
-# Register a custom plotext theme with dark grid lines.
-# Format: [canvas_color, axes_color, ticks_color, ticks_style, color_sequence]
-_themes["stonks-chart"] = [
+_THEME = "stonks-chart"
+# Black canvas with dark grid lines.  Format: [canvas_color, axes_color,
+# ticks_color, ticks_style, color_sequence].
+_THEME_COLORS = [
     "black",
     (50, 50, 50),
     (90, 90, 90),
     "default",
     ["green+", "red+", "blue+", "cyan+", "magenta+", "yellow", "orange"],
 ]
+
+
+def _chart_theme() -> str:
+    """Return the plotext theme of the chart, registering it on first use.
+
+    textual-plotext has no public way to add a theme: it adds its own to
+    plotext's theme table, and so does this.  Should that table move, the
+    chart falls back to a built-in dark theme instead of failing.
+    """
+    try:
+        from textual_plotext.plot import _themes  # type: ignore[attr-defined]
+    except ImportError:  # pragma: no cover
+        return "textual-dark"
+    _themes.setdefault(_THEME, _THEME_COLORS)
+    return _THEME
+
 
 # (period, interval) tuples in zoom order -- widest to narrowest.
 # yfinance requires specific interval/period combinations.
@@ -181,6 +196,9 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         self._symbol = symbol.upper()
         self._zoom_idx = _DEFAULT_ZOOM
         self._data = CandleData()
+        # The zoom level the candles in _data were fetched at.  It lags
+        # _zoom_idx while the candles of a new zoom level are loading.
+        self._data_zoom_idx = -1
         self._cursor = -1  # -1 means "last candle"
         self._refresh_timer: Timer | None = None
         self._bid_ask_timer: Timer | None = None
@@ -237,11 +255,14 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     # Data loading
     # ------------------------------------------------------------------
 
-    @work(thread=True, exclusive=True)
     def _load_data(self, zoom_target: str | None = None) -> None:
-        # Snapshot the zoom index at call time so stale results from a previous
-        # level can be discarded if a zoom happens while the fetch is in flight.
-        zoom_idx = self._zoom_idx
+        """Fetch the candles of the current zoom level, in a worker thread."""
+        self._fetch_worker(self._zoom_idx, zoom_target)
+
+    @work(thread=True, exclusive=True)
+    def _fetch_worker(self, zoom_idx: int, zoom_target: str | None) -> None:
+        # *zoom_idx* is the level asked for, so a result that arrives after
+        # the user zoomed again can be told apart and discarded.
         _, period, interval, span_days, _ = _ZOOM_LEVELS[zoom_idx]
         effective_target = zoom_target
         try:
@@ -249,10 +270,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
             if zoom_target and interval in HISTORICAL_INTERVALS:
                 # Fetch a window centred on the cursor date so historical data
                 # (e.g. 2022) is visible even on a "1Y" or "6M" zoom level.
-                target_dt = datetime.strptime(zoom_target[:10], "%Y-%m-%d")
-                half = timedelta(days=span_days // 2)
-                start = (target_dt - half).strftime("%Y-%m-%d")
-                end = (target_dt + half + timedelta(days=1)).strftime("%Y-%m-%d")
+                start, end = centred_window(zoom_target, span_days)
                 data = fetch_candles(
                     self._symbol, period, interval, start=start, end=end
                 )
@@ -279,6 +297,7 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         if zoom_idx >= 0 and zoom_idx != self._zoom_idx:
             return
         self._data = data
+        self._data_zoom_idx = self._zoom_idx
         # After a zoom, snap cursor to the closest date to the old position.
         if zoom_target and data.dates:
             self._cursor = closest_date_index(data.dates, zoom_target)
@@ -355,9 +374,9 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         plt.clear_data()
         plt.clear_figure()
 
-        # Use our custom theme (registered at import time) so that
-        # PlotextPlot.render() won't override colors.
-        chart.theme = "stonks-chart"  # type: ignore[assignment]
+        # A theme of our own, so PlotextPlot.render() does not override
+        # the colours with the app's.
+        chart.theme = _chart_theme()  # type: ignore[assignment]
         plt.grid(horizontal=True, vertical=True)
 
         if not data.dates:
@@ -519,43 +538,60 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
     # History prefetch (scroll left past the loaded window)
     # ------------------------------------------------------------------
 
-    def _maybe_prefetch_history(self) -> None:
-        """Kick off a history prefetch if the current zoom supports it."""
-        _, _, interval, _, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if interval not in HISTORICAL_INTERVALS:
-            return
-        if self._prefetching:
-            return
+    def _prefetch_window(
+        self, edge: str, window: Callable[[str, int], tuple[str, str]]
+    ) -> tuple[int, str, str] | None:
+        """Claim the prefetch slot; return the zoom level and dates to fetch.
+
+        None when the zoom level has no history to fetch, its candles are
+        not on screen yet, or a prefetch is already running.
+        """
+        _, _, interval, span_days, _ = _ZOOM_LEVELS[self._zoom_idx]
+        if interval not in HISTORICAL_INTERVALS or self._prefetching:
+            return None
+        if not self._data.dates or not self._shows(self._zoom_idx):
+            return None
         self._prefetching = True
-        self._prefetch_history()
+        date = self._data.dates[0] if edge == "first" else self._data.dates[-1]
+        return (self._zoom_idx, *window(date, span_days))
+
+    def _fetch_window(self, zoom_idx: int, start: str, end: str) -> CandleData | None:
+        """Fetch *zoom_idx*'s candles from *start* to *end*, or None on failure."""
+        _, period, interval, _, _ = _ZOOM_LEVELS[zoom_idx]
+        try:
+            return fetch_candles(self._symbol, period, interval, start=start, end=end)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Prefetch failed for %s: %s", self._symbol, exc)
+            self._call_from_thread_if_running(self._prefetch_failed)
+            return None
+
+    def _shows(self, zoom_idx: int) -> bool:
+        """Return True if *zoom_idx* is chosen and its candles are on screen."""
+        return zoom_idx == self._zoom_idx == self._data_zoom_idx
+
+    def _prefetch_failed(self) -> None:
+        self._prefetching = False
+
+    def _maybe_prefetch_history(self) -> None:
+        """Fetch the candles before the first one shown, if the zoom has them."""
+        claim = self._prefetch_window("first", window_before)
+        if claim is not None:
+            self._prefetch_history(*claim)
 
     @work(thread=True)
-    def _prefetch_history(self) -> None:
-        """Fetch the span of candles immediately before the current first date."""
-        _, period, interval, span_days, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if not self._data.dates:
-            self._call_from_thread_if_running(setattr, self, "_prefetching", False)
-            return
-        first_date = self._data.dates[0]
-        try:
-            # yfinance end is exclusive, so use the first date directly as the
-            # boundary -- this avoids a one-day gap in the fetched window.
-            end_str = first_date[:10]
-            end_dt = datetime.strptime(end_str, "%Y-%m-%d")
-            start_dt = end_dt - timedelta(days=span_days)
-            start_str = start_dt.strftime("%Y-%m-%d")
-            new_data = fetch_candles(
-                self._symbol, period, interval, start=start_str, end=end_str
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("History prefetch failed for %s: %s", self._symbol, exc)
-            self._call_from_thread_if_running(setattr, self, "_prefetching", False)
-            return
-        self._call_from_thread_if_running(self._prepend_data, new_data)
+    def _prefetch_history(self, zoom_idx: int, start: str, end: str) -> None:
+        new_data = self._fetch_window(zoom_idx, start, end)
+        if new_data is not None:
+            self._call_from_thread_if_running(self._prepend_data, new_data, zoom_idx)
 
-    def _prepend_data(self, new_data: CandleData) -> None:
+    def _prepend_data(self, new_data: CandleData, zoom_idx: int = -1) -> None:
         """Prepend *new_data* candles that predate the current dataset."""
         self._prefetching = False
+        # Candles of a zoom level the user has since left, or whose own
+        # candles are still loading, have the wrong interval for what is
+        # shown now.
+        if zoom_idx >= 0 and not self._shows(zoom_idx):
+            return
         n_new = self._data.prepend_older(new_data)
         if n_new == 0:
             return
@@ -565,40 +601,21 @@ class CandleChartScreen(ThreadGuardMixin, Screen):
         self._redraw()
 
     def _maybe_prefetch_future(self) -> None:
-        """Kick off a future prefetch if the current zoom supports it."""
-        _, _, interval, _, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if interval not in HISTORICAL_INTERVALS:
-            return
-        if self._prefetching:
-            return
-        self._prefetching = True
-        self._prefetch_future()
+        """Fetch the candles after the last one shown, if the zoom has them."""
+        claim = self._prefetch_window("last", window_after)
+        if claim is not None:
+            self._prefetch_future(*claim)
 
     @work(thread=True)
-    def _prefetch_future(self) -> None:
-        """Fetch the span of candles immediately after the current last date."""
-        _, period, interval, span_days, _ = _ZOOM_LEVELS[self._zoom_idx]
-        if not self._data.dates:
-            self._call_from_thread_if_running(setattr, self, "_prefetching", False)
-            return
-        last_date = self._data.dates[-1]
-        try:
-            # Use the last date as the inclusive start so intraday candles
-            # remaining on that day are included; _append_data deduplicates.
-            start_str = last_date[:10]
-            start_dt = datetime.strptime(start_str, "%Y-%m-%d")
-            end_str = (start_dt + timedelta(days=span_days)).strftime("%Y-%m-%d")
-            new_data = fetch_candles(
-                self._symbol, period, interval, start=start_str, end=end_str
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Future prefetch failed for %s: %s", self._symbol, exc)
-            self._call_from_thread_if_running(setattr, self, "_prefetching", False)
-            return
-        self._call_from_thread_if_running(self._append_data, new_data)
+    def _prefetch_future(self, zoom_idx: int, start: str, end: str) -> None:
+        new_data = self._fetch_window(zoom_idx, start, end)
+        if new_data is not None:
+            self._call_from_thread_if_running(self._append_data, new_data, zoom_idx)
 
-    def _append_data(self, new_data: CandleData) -> None:
+    def _append_data(self, new_data: CandleData, zoom_idx: int = -1) -> None:
         """Append *new_data* candles that postdate the current dataset."""
         self._prefetching = False
+        if zoom_idx >= 0 and not self._shows(zoom_idx):
+            return
         if self._data.append_newer(new_data):
             self._redraw()
