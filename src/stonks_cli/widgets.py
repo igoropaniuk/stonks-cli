@@ -49,8 +49,11 @@ class PortfolioTableWidget(Widget):
         self,
         widget_id: str | None = None,
         table_id: str | None = None,
+        portfolio_index: int = 0,
     ) -> None:
         super().__init__(id=widget_id)
+        # Which of the app's portfolios this table shows.
+        self.portfolio_index = portfolio_index
         self._table_id = table_id
         self._sort_column: int | None = None
         self._sort_reverse: bool = False

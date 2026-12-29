@@ -885,19 +885,8 @@ async def test_pname_unnamed_portfolio() -> None:
 
 
 @pytest.mark.asyncio
-async def test_table_to_portfolio_index_single() -> None:
-    """Single portfolio always returns index 0."""
-    p = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    app = make_app(portfolios=[p], prices={"AAPL": 100.0}, forex_rates=USD_RATES)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        table = app.query_one(DataTable)
-        assert app._table_to_portfolio_index(table) == 0
-
-
-@pytest.mark.asyncio
-async def test_table_to_portfolio_index_multi() -> None:
-    """Multi-portfolio maps table id to correct index."""
+async def test_focused_table_gives_its_portfolio_index() -> None:
+    """The second portfolio's table maps to index 1, whatever its DOM id."""
     p1 = Portfolio(
         name="A", positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)]
     )
@@ -912,7 +901,9 @@ async def test_table_to_portfolio_index_multi() -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         t1 = app.query_one("#table-1", DataTable)
-        assert app._table_to_portfolio_index(t1) == 1
+        t1.focus()
+        await pilot.pause()
+        assert app._get_active_table_and_index() == (t1, 1)
 
 
 @pytest.mark.asyncio
@@ -1873,11 +1864,9 @@ async def test_get_active_table_returns_none_when_no_tables() -> None:
 
     async with app.run_test() as pilot:
         await pilot.pause()
-        with patch.object(app, "query_one", side_effect=NoMatches):
-            with patch.object(
-                type(app), "focused", new_callable=lambda: property(lambda self: None)
-            ):
-                assert app._get_active_table_and_index() is None
+        await app.query(PortfolioTableWidget).remove()
+        await pilot.pause()
+        assert app._get_active_table_and_index() is None
 
 
 @pytest.mark.asyncio
@@ -2592,28 +2581,6 @@ async def test_repaint_without_portfolio_returns_early() -> None:
         widget = app.query_one(PortfolioTableWidget)
         widget._portfolio = None
         widget._repaint()  # must not raise
-
-
-@pytest.mark.asyncio
-async def test_table_to_portfolio_index_invalid_id_returns_zero() -> None:
-    """_table_to_portfolio_index falls back to 0 when the table id suffix is not an int."""  # noqa: E501
-    p1 = Portfolio(positions=[Position(symbol="AAPL", quantity=1, avg_cost=100.0)])
-    p2 = Portfolio(positions=[Position(symbol="NVDA", quantity=1, avg_cost=100.0)])
-    app = make_app(
-        portfolios=[p1, p2],
-        prices={"AAPL": 100.0, "NVDA": 100.0},
-        forex_rates=USD_RATES,
-    )
-
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        bad_table = MagicMock()
-        bad_table.id = "table-xyz"  # not a valid integer suffix
-        assert app._table_to_portfolio_index(bad_table) == 0
-        # Also cover the branch where id doesn't start with "table-" at all
-        other_table = MagicMock()
-        other_table.id = "something-else"
-        assert app._table_to_portfolio_index(other_table) == 0
 
 
 @pytest.mark.asyncio
