@@ -7,6 +7,7 @@ worker threads and draws what they return.
 import bisect
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from stonks_cli import yahoo
 from stonks_cli.quote import valid_price
@@ -152,3 +153,34 @@ def closest_date_index(dates: list[str], target: str) -> int:
     if (target >= dates[idx - 1]) and (target <= dates[idx]):
         return idx - 1 if (target < dates[idx]) else idx
     return idx
+
+
+def _day(date: str) -> datetime:
+    return datetime.strptime(date[:10], "%Y-%m-%d")
+
+
+def _iso(day: datetime) -> str:
+    return day.strftime("%Y-%m-%d")
+
+
+def centred_window(target: str, span_days: int) -> tuple[str, str]:
+    """Return the start and (exclusive) end of *span_days* around *target*."""
+    day = _day(target)
+    half = timedelta(days=span_days // 2)
+    return _iso(day - half), _iso(day + half + timedelta(days=1))
+
+
+def window_before(first: str, span_days: int) -> tuple[str, str]:
+    """Return the *span_days* that end where candles dated *first* begin."""
+    # Yahoo's end is exclusive, so the first day itself is the end: no
+    # one-day gap, and no repeat of the first candle.
+    end = _day(first)
+    return _iso(end - timedelta(days=span_days)), _iso(end)
+
+
+def window_after(last: str, span_days: int) -> tuple[str, str]:
+    """Return the *span_days* that start on the day of the candle *last*."""
+    # Starting on the last day keeps that day's later intraday candles;
+    # append_newer drops the ones already shown.
+    start = _day(last)
+    return _iso(start), _iso(start + timedelta(days=span_days))
