@@ -1,9 +1,17 @@
 """Unit tests for stonks_cli.formatting and stonks_cli.tui_helpers."""
 
+from datetime import datetime
+
 import pytest
 from textual.message_pump import NoActiveAppError
 
-from stonks_cli.formatting import fmt_chg, fmt_price, fmt_qty, nice_yticks
+from stonks_cli.formatting import (
+    fmt_chg,
+    fmt_news_time,
+    fmt_price,
+    fmt_qty,
+    nice_yticks,
+)
 from stonks_cli.market_session import Session
 from stonks_cli.tui_helpers import ThreadGuardMixin
 
@@ -215,3 +223,13 @@ def test_version_fallback_when_package_not_installed():
         assert stonks_cli.__version__ == "0.0.0.dev"
     # Restore to real version
     importlib.reload(stonks_cli)
+
+
+def test_fmt_news_time_is_local_time():
+    ts = int(datetime(2026, 3, 31, 9, 5).timestamp())
+    assert fmt_news_time(ts) == "Mar 31 09:05"
+
+
+@pytest.mark.parametrize("ts", [0, -1, 10**20])
+def test_fmt_news_time_unknown(ts):
+    assert fmt_news_time(ts) == "N/A"

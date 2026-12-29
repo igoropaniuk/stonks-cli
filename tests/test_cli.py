@@ -1087,7 +1087,7 @@ class TestFeed:
         from stonks_cli.news_fetcher import NewsItem
 
         mock_fetcher_cls.return_value.fetch.return_value = [
-            NewsItem("Apple ships", "Reuters", "Dec 24 10:00", "https://x/1", 1)
+            NewsItem("Apple ships", "Reuters", "https://x/1", 1)
         ]
         result = runner.invoke(main, ["feed", "AAPL", "--json"])
         assert result.exit_code == 0

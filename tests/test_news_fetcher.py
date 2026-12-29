@@ -14,13 +14,13 @@ from stonks_cli.yf_session import yf_session
 _FIXED_NOW = datetime.fromisoformat("2026-04-01T12:00:00+00:00")
 
 _AAPL_ITEMS = [
-    NewsItem("Apple hits high", "Reuters", "Mar 31 09:00", "https://r.com/1", 1000),
-    NewsItem("Apple Q1 results", "Bloomberg", "Mar 30 14:00", "https://b.com/2", 900),
+    NewsItem("Apple hits high", "Reuters", "https://r.com/1", 1000),
+    NewsItem("Apple Q1 results", "Bloomberg", "https://b.com/2", 900),
 ]
 _NVDA_ITEMS = [
-    NewsItem("Nvidia beats estimates", "CNBC", "Mar 31 10:00", "https://c.com/3", 1100),
+    NewsItem("Nvidia beats estimates", "CNBC", "https://c.com/3", 1100),
     # duplicate URL -- should be deduplicated
-    NewsItem("Apple hits high", "Reuters", "Mar 31 09:00", "https://r.com/1", 1000),
+    NewsItem("Apple hits high", "Reuters", "https://r.com/1", 1000),
 ]
 
 _RAW_ARTICLE = {
@@ -71,12 +71,6 @@ class TestParseItem:
         assert item is not None
         assert item.timestamp > 0
 
-    def test_parses_published_at_format(self):
-        item = NewsFetcher._parse_item(_RAW_ARTICLE)
-        assert item is not None
-        # Should not be the fallback "N/A"
-        assert item.published_at != "N/A"
-
     def test_returns_none_for_missing_title(self):
         assert NewsFetcher._parse_item({"content": {}}) is None
 
@@ -113,7 +107,6 @@ class TestParseItem:
         }
         item = NewsFetcher._parse_item(raw)
         assert item is not None
-        assert item.published_at == "N/A"
         assert item.timestamp == 0
 
     def test_handles_invalid_pub_date(self):
@@ -127,7 +120,6 @@ class TestParseItem:
         }
         item = NewsFetcher._parse_item(raw)
         assert item is not None
-        assert item.published_at == "N/A"
         assert item.timestamp == 0
 
     def test_handles_missing_provider(self):
@@ -451,7 +443,6 @@ class TestParseSearchItem:
         assert item.source == "The Wall Street Journal"
         assert item.url == "https://finance.yahoo.com/a/1"
         assert item.timestamp == 1774947600
-        assert item.published_at != "N/A"
 
     @pytest.mark.parametrize("title", [None, "", "   "])
     def test_returns_none_without_title(self, title):
@@ -461,7 +452,7 @@ class TestParseSearchItem:
     def test_missing_or_bad_time(self, ts):
         item = NewsFetcher._parse_search_item({"title": "x", "providerPublishTime": ts})
         assert item is not None
-        assert (item.timestamp, item.published_at) == (0, "N/A")
+        assert item.timestamp == 0
 
 
 class TestFetchForSymbols:
@@ -537,13 +528,13 @@ class TestFetchForSymbols:
         assert fetcher.fetch_for_symbols([]) == []
 
     def test_includes_items_without_url(self):
-        no_url = NewsItem("No URL article", "Reuters", "Mar 31 09:00", "", 500)
+        no_url = NewsItem("No URL article", "Reuters", "", 500)
         fetcher = _make_fetcher({"AAPL": [no_url, *_AAPL_ITEMS]})
         items = fetcher.fetch_for_symbols(["AAPL"])
         assert any(i.headline == "No URL article" for i in items)
 
     def test_deduplicates_items_without_url(self):
-        no_url = NewsItem("No URL article", "Reuters", "Mar 31 09:00", "", 500)
+        no_url = NewsItem("No URL article", "Reuters", "", 500)
         fetcher = _make_fetcher({"AAPL": [no_url, no_url]})
         items = fetcher.fetch_for_symbols(["AAPL"])
         assert len(items) == 1

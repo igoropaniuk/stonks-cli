@@ -13,6 +13,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Static
 
+from stonks_cli.formatting import fmt_news_time
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import Portfolio
 from stonks_cli.news_fetcher import NewsItem
@@ -423,7 +424,7 @@ class NewsItemRow(Horizontal):
         # Headlines and sources are untrusted text: "[Update] ..." or a
         # closing-tag lookalike must render verbatim, not as Textual markup.
         yield Static(
-            f"{self._item.published_at}{ticker}",
+            f"{fmt_news_time(self._item.timestamp)}{ticker}",
             classes="news-meta news-prefix",
             markup=False,
         )
