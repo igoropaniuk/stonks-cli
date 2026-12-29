@@ -1,5 +1,6 @@
 """Textual TUI for portfolio display."""
 
+import copy
 import logging
 import os
 import subprocess
@@ -89,7 +90,10 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         self.workspace = Workspace(portfolios, stores, read_only)
         self._snap = snapshot or MarketSnapshot()
         self.refresh_interval = refresh_interval
-        self._refresh_lock = threading.Lock()
+        # Set on the UI thread only: a price refresh is running, and another
+        # was asked for meanwhile (say, after adding a holding).
+        self._prices_refreshing = False
+        self._prices_stale = False
         self._news_refresh_lock = threading.Lock()
         self._news_items: deque[NewsItem] = deque(maxlen=NEWS_HISTORY_LIMIT)
 
@@ -323,20 +327,24 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         """
         return classify_portfolios(self.portfolios).priced_by_market
 
-    @work(thread=True)
     def _refresh_news(self) -> None:
+        """Fetch news for the symbols held now, in a worker thread."""
+        # Read the portfolios here, on the UI thread, where they are edited.
+        self._news_worker(self._collect_symbols())
+
+    @work(thread=True)
+    def _news_worker(self, symbols: list[str]) -> None:
         # The news fetcher shares one thread pool; while slow requests hold
         # it, later ticks would queue more batches behind them and delay
         # both news updates and shutdown.  Skip the tick instead.
         if not self._news_refresh_lock.acquire(blocking=False):
             return
         try:
-            self._do_refresh_news()
+            self._fetch_news(symbols)
         finally:
             self._news_refresh_lock.release()
 
-    def _do_refresh_news(self) -> None:
-        symbols = self._collect_symbols()
+    def _fetch_news(self, symbols: list[str]) -> None:
         if not symbols:
             return
         try:
@@ -383,23 +391,43 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
     # Price refresh
     # ------------------------------------------------------------------
 
-    @work(thread=True)
     def _refresh_prices(self) -> None:
-        if not self._refresh_lock.acquire(blocking=False):
+        """Price a copy of the portfolios as they are now, in a worker thread.
+
+        Asked again while a refresh runs, the request is queued and run
+        when that one ends, so a holding added meanwhile is priced without
+        waiting for the next tick.
+        """
+        if self._prices_refreshing:
+            self._prices_stale = True
             return
+        self._prices_refreshing = True
+        # The worker must not read the portfolios while the UI edits them.
+        self._price_worker(copy.deepcopy(self.portfolios))
+
+    @work(thread=True)
+    def _price_worker(self, portfolios: list[Portfolio]) -> None:
+        self._fetch_prices(portfolios)
+
+    def _fetch_prices(self, portfolios: list[Portfolio]) -> None:
+        snap: MarketSnapshot | None = None
+        error = ""
         try:
-            self._do_refresh_prices()
+            snap = build_market_snapshot(portfolios)
         except Exception as exc:  # noqa: BLE001
             logger.error("Price refresh failed: %s", exc, exc_info=True)
-            self._call_from_thread_if_running(
-                self._show_error, f"Price refresh failed: {exc}"
-            )
-        finally:
-            self._refresh_lock.release()
+            error = f"Price refresh failed: {exc}"
+        self._call_from_thread_if_running(self._prices_fetched, snap, error)
 
-    def _do_refresh_prices(self) -> None:
-        snap = build_market_snapshot(self.portfolios)
-        self._call_from_thread_if_running(self._apply_snapshot, snap)
+    def _prices_fetched(self, snap: MarketSnapshot | None, error: str) -> None:
+        self._prices_refreshing = False
+        if snap is not None:
+            self._apply_snapshot(snap)
+        else:
+            self._show_error(error)
+        if self._prices_stale:
+            self._prices_stale = False
+            self._refresh_prices()
 
     def _apply_snapshot(self, snap: MarketSnapshot) -> None:
         self._snap = snap

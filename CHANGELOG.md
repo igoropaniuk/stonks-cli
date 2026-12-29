@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A holding added in the dashboard while prices are refreshing is priced
+  as soon as that refresh ends, instead of at the next refresh, and the
+  refresh no longer reads the portfolios while they are being edited.
 - A portfolio whose market value cannot be computed (for example a bond
   with an unusable price) shows `--` in the TOTAL row and the weights
   instead of `inf` or `nan`.
