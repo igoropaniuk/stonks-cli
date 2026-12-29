@@ -15,13 +15,9 @@ from typing import Any
 
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import Session
-from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_totals
+from stonks_cli.models import Portfolio, PortfolioTotals
 from stonks_cli.news_fetcher import NewsItem
-from stonks_cli.portfolio_table import (
-    RowData,
-    RowKind,
-    build_row_data,
-)
+from stonks_cli.portfolio_view import RowData, RowKind, portfolio_view
 from stonks_cli.stock_detail import StockDetail
 
 
@@ -101,14 +97,12 @@ def portfolio_data(portfolio: Portfolio, snap: MarketSnapshot) -> dict[str, Any]
     prices are in percent of par (``price_unit``), so its market value is
     not quantity times price.
     """
-    totals = portfolio_totals(
-        portfolio, snap.quotes, snap.rates(portfolio.base_currency)
-    )
+    view = portfolio_view(portfolio, snap)
     return {
         "name": portfolio.name,
-        "base_currency": portfolio.base_currency,
-        "rows": [_row(rd) for rd in build_row_data(portfolio, snap)],
-        "totals": _totals(totals),
+        "base_currency": view.base_currency,
+        "rows": [_row(rd) for rd in view.rows],
+        "totals": _totals(view.totals),
     }
 
 

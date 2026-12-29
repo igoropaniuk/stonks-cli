@@ -7,7 +7,7 @@ from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import EquityResult
 from stonks_cli.market_session import Session
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
-from stonks_cli.portfolio_table import RowKind
+from stonks_cli.portfolio_view import RowKind
 
 
 def test_add_equity_sets_metadata_for_new_position() -> None:

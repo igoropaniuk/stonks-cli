@@ -1,20 +1,15 @@
 """CLI formatted output for portfolio show command."""
 
 from stonks_cli.market import MarketSnapshot
-from stonks_cli.models import Portfolio, portfolio_totals
-from stonks_cli.portfolio_table import (
+from stonks_cli.models import Portfolio
+from stonks_cli.portfolio_view import (
     TABLE_COLUMNS,
-    build_row_data,
     pick_columns,
+    portfolio_view,
     row_cells,
-    total_row_cells,
+    total_cells,
     visible_columns,
 )
-
-
-def _collect_rows(portfolio: Portfolio, snap: MarketSnapshot) -> list[tuple[str, ...]]:
-    """Return the cells of every portfolio row, as the dashboard shows them."""
-    return [row_cells(rd) for rd in build_row_data(portfolio, snap)]
 
 
 def _render_table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
@@ -39,14 +34,10 @@ def format_show_table(
 
     *wide* adds the columns the dashboard shows after pressing ``c``.
     """
-    rows = _collect_rows(portfolio, snap)
-    totals = portfolio_totals(
-        portfolio, snap.quotes, snap.rates(portfolio.base_currency)
-    )
-    # Same TOTAL row as the dashboard, so both views agree.
-    total_row = tuple(
-        str(cell) for cell in total_row_cells(totals, portfolio.base_currency, wide)
-    )
+    view = portfolio_view(portfolio, snap)
+    # Same rows and TOTAL as the dashboard, so both views agree.
+    rows = [row_cells(rd) for rd in view.rows]
+    total_row = total_cells(view.totals, view.base_currency, wide)
     cols = visible_columns(wide)
     return _render_table(
         pick_columns(TABLE_COLUMNS, cols),

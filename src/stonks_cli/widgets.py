@@ -14,17 +14,19 @@ from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Static
 
 from stonks_cli.market import MarketSnapshot
-from stonks_cli.models import Portfolio, portfolio_totals
+from stonks_cli.models import Portfolio
 from stonks_cli.news_fetcher import NewsItem
 from stonks_cli.portfolio_table import (
     TABLE_COL_WEIGHTS,
-    TABLE_COLUMNS,
     RowMeta,
     TuiRowData,
-    build_row_data,
-    pick_columns,
     to_tui_rows,
     total_row_cells,
+)
+from stonks_cli.portfolio_view import (
+    TABLE_COLUMNS,
+    pick_columns,
+    portfolio_view,
     visible_columns,
 )
 
@@ -240,14 +242,11 @@ class PortfolioTableWidget(Widget):
         self._content_widths = [
             cell_len(label) for label in pick_columns(TABLE_COLUMNS, self._columns)
         ]
-        rows = to_tui_rows(build_row_data(portfolio, self._snap))
-        self._write_rows(table, self._apply_sort(rows))
+        view = portfolio_view(portfolio, self._snap)
+        self._write_rows(table, self._apply_sort(to_tui_rows(view.rows)))
         # The TOTAL row stays last regardless of sorting and has no
         # RowMeta, so edit/delete/detail actions ignore it.
-        totals = portfolio_totals(
-            portfolio, self._snap.quotes, self._snap.rates(portfolio.base_currency)
-        )
-        total = total_row_cells(totals, portfolio.base_currency, self.wide)
+        total = total_row_cells(view.totals, view.base_currency, self.wide)
         self._add_row(table, total, TOTAL_ROW_KEY)
         # Follow the selected row to wherever sorting put it; when it is
         # gone (removed), stay at the same position.

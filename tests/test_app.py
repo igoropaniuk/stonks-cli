@@ -19,7 +19,7 @@ from stonks_cli.forms import (
 )
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.news_fetcher import NewsItem
-from stonks_cli.portfolio_table import TABLE_COLUMNS, pick_columns, visible_columns
+from stonks_cli.portfolio_view import TABLE_COLUMNS, pick_columns, visible_columns
 from stonks_cli.quote import Quote
 from stonks_cli.widgets import FooterWithTotal, PortfolioTableWidget
 from tests.helpers import make_app, snapshot_from_maps
@@ -1061,7 +1061,7 @@ async def test_read_only_callbacks_leave_the_portfolio_alone(
     portfolio: Portfolio,
 ) -> None:
     """A path past the disabled keys changes neither the file nor the view."""
-    from stonks_cli.portfolio_table import RowKind
+    from stonks_cli.portfolio_view import RowKind
 
     store = MagicMock()
     app = make_app(
