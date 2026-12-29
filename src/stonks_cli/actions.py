@@ -30,8 +30,8 @@ from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
 from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowMeta
 from stonks_cli.portfolio_view import RowKind
-from stonks_cli.storage import PortfolioConflictError, PortfolioStore
 from stonks_cli.widgets import TOTAL_ROW_KEY, NewsFeedWidget, PortfolioTableWidget
+from stonks_cli.workspace import READ_ONLY_MSG, Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,6 @@ _ScreenCallback = Callable[[Any], None]
 
 # Actions that change a portfolio; disabled in read-only mode.
 _EDIT_ACTIONS = frozenset({"add", "edit", "remove"})
-_READ_ONLY_MSG = "Read-only mode: changes are not saved."
 
 # The mixin is only ever combined with an App; let the type checker see it
 # as one without changing the runtime MRO.
@@ -58,12 +57,18 @@ class PortfolioActionsMixin(_AppBase):
     under ``TYPE_CHECKING`` below.
     """
 
-    portfolios: list[Portfolio]
-    stores: list[PortfolioStore]
-    _snap: MarketSnapshot
-    read_only: bool
+    workspace: Workspace
 
     if TYPE_CHECKING:
+
+        @property
+        def portfolios(self) -> list[Portfolio]: ...
+
+        @property
+        def snapshot(self) -> MarketSnapshot: ...
+
+        @property
+        def read_only(self) -> bool: ...
 
         def _show_error(self, msg: str) -> None: ...
 
@@ -77,54 +82,30 @@ class PortfolioActionsMixin(_AppBase):
             return False
         return super().check_action(action, parameters)
 
+    def _active_table_widget(self) -> PortfolioTableWidget | None:
+        """Return the table widget holding focus, else the first one, or None."""
+        widgets = list(self.query(PortfolioTableWidget))
+        focused = self.focused
+        for widget in widgets:
+            if focused is not None and widget in focused.ancestors:
+                return widget
+        return widgets[0] if widgets else None
+
     def _get_active_table_and_index(self) -> tuple[DataTable, int] | None:
         """Return the focused DataTable and its portfolio index, or None."""
-        focused = self.focused
-        if isinstance(focused, DataTable):
-            return focused, self._table_to_portfolio_index(focused)
+        widget = self._active_table_widget()
+        if widget is None:
+            return None
         try:
-            table = self.query_one(DataTable)
-            return table, 0
+            return widget.query_one(DataTable), widget.portfolio_index
         except NoMatches:
             return None
 
-    def _table_to_portfolio_index(self, table: DataTable) -> int:
-        if len(self.portfolios) == 1:
-            return 0
-        tid = table.id or ""
-        if tid.startswith("table-"):
-            try:
-                return int(tid[6:])
-            except ValueError:
-                pass
-        return 0
-
     def _save(self, idx: int) -> bool:
-        """Persist portfolio *idx*; return False if it was changed on disk.
-
-        When the file was modified outside the TUI (for example by the CLI)
-        since it was loaded, saving would overwrite that change.  Instead
-        the portfolio is reloaded from disk, the in-memory edit is
-        discarded, and the user is told to repeat it.
-        """
-        if idx >= len(self.stores):
-            return True
-        if self.read_only:
-            # The edit actions are disabled, so this is a missed path: keep
-            # the file as it is and say so rather than write it.
-            logger.error("Refusing to save portfolio %d in read-only mode", idx)
-            self._show_error(_READ_ONLY_MSG)
-            return False
-        store = self.stores[idx]
-        try:
-            store.save(self.portfolios[idx])
-        except PortfolioConflictError:
-            logger.warning("Portfolio %s changed on disk; reloading", store.path)
-            self.portfolios[idx] = store.load()
-            self._show_error(
-                f"{store.path.name} was changed outside the app and has been "
-                "reloaded. Please repeat your edit."
-            )
+        """Persist portfolio *idx*; show why and return False if it was not saved."""
+        err = self.workspace.save(idx)
+        if err:
+            self._show_error(err)
             return False
         return True
 
@@ -135,8 +116,7 @@ class PortfolioActionsMixin(_AppBase):
 
     def _pname(self, idx: int) -> str:
         """Return a display name for portfolio *idx*."""
-        p = self.portfolios[idx]
-        return p.label(idx)
+        return self.workspace.label(idx)
 
     def _refuse_edit(self) -> bool:
         """Return True, with an error shown, when edits are not allowed.
@@ -146,7 +126,7 @@ class PortfolioActionsMixin(_AppBase):
         neither the file nor what the dashboard shows.
         """
         if self.read_only:
-            self._show_error(_READ_ONLY_MSG)
+            self._show_error(READ_ONLY_MSG)
         return self.read_only
 
     def _show_mutation_error(self, err: str | None) -> bool:
@@ -489,7 +469,7 @@ class PortfolioActionsMixin(_AppBase):
         if bond_pos is not None:
             from stonks_cli.bond_detail import BondDetailScreen
 
-            quote = self._snap.quote(bond_pos.symbol)
+            quote = self.snapshot.quote(bond_pos.symbol)
             self.push_screen(BondDetailScreen(bond_pos, quote))
             return
         self.push_screen(StockDetailScreen(meta.symbol))

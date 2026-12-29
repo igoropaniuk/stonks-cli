@@ -28,6 +28,7 @@ from stonks_cli.widgets import (
     NewsFeedWidget,
     PortfolioTableWidget,
 )
+from stonks_cli.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +86,29 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
         read_only: bool = False,
     ) -> None:
         super().__init__()
-        self.portfolios = portfolios
-        self.read_only = read_only
+        self.workspace = Workspace(portfolios, stores, read_only)
         self._snap = snapshot or MarketSnapshot()
         self.refresh_interval = refresh_interval
-        self.stores = stores or []
         self._refresh_lock = threading.Lock()
         self._news_refresh_lock = threading.Lock()
         self._news_items: deque[NewsItem] = deque(maxlen=NEWS_HISTORY_LIMIT)
+
+    @property
+    def portfolios(self) -> list[Portfolio]:
+        return self.workspace.portfolios
+
+    @property
+    def stores(self) -> list[PortfolioStore]:
+        return self.workspace.stores
+
+    @property
+    def read_only(self) -> bool:
+        return self.workspace.read_only
+
+    @property
+    def snapshot(self) -> MarketSnapshot:
+        """The market data the tables show now."""
+        return self._snap
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -107,6 +123,7 @@ class PortfolioApp(ThreadGuardMixin, PortfolioActionsMixin, App[None]):
                     yield PortfolioTableWidget(
                         widget_id=f"pf-{i}",
                         table_id=f"table-{i}",
+                        portfolio_index=i,
                     )
         yield Static("", id="status")
         yield Static("", id="error")
