@@ -67,7 +67,12 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "TID251"]
+select = ["E", "F", "I", "TID251", "TID252"]
+
+# tests/test_layers.py reads absolute imports only, so a relative import
+# would pass the layer check unseen.
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "yfinance".msg = "Call Yahoo through stonks_cli.yahoo, which owns the session and the price checks."
