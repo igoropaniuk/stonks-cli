@@ -579,3 +579,12 @@ async def test_scrollable_mixin_actions():
         scroll_widget.scroll_down.assert_called_once()
         scroll_widget.scroll_page_up.assert_called_once()
         scroll_widget.scroll_page_down.assert_called_once()
+
+
+def test_blank_select_reads_as_nothing_chosen():
+    from textual.widgets import Select
+
+    from stonks_cli.forms import _selected
+
+    assert _selected(Select.NULL) is None
+    assert _selected("bond") == "bond"
