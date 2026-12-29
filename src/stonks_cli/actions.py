@@ -28,7 +28,8 @@ from stonks_cli.forms import (
 from stonks_cli.logviewer import LogViewerScreen
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
-from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowKind, RowMeta
+from stonks_cli.portfolio_table import ROW_KIND_LABELS, RowMeta
+from stonks_cli.portfolio_view import RowKind
 from stonks_cli.storage import PortfolioConflictError, PortfolioStore
 from stonks_cli.widgets import TOTAL_ROW_KEY, NewsFeedWidget, PortfolioTableWidget
 

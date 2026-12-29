@@ -6,7 +6,7 @@ from stonks_cli import portfolio_ops
 from stonks_cli.bonds import BondInfo
 from stonks_cli.dto import BondFields, CashResult, EquityResult, WatchResult
 from stonks_cli.models import CashPosition, Portfolio, Position, WatchlistItem
-from stonks_cli.portfolio_table import RowKind
+from stonks_cli.portfolio_view import RowKind
 
 logger = logging.getLogger(__name__)
 
