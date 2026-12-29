@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd  # type: ignore[import-untyped]
 
+from stonks_cli import forex
 from stonks_cli.exchanges import quote_price_divisor
 from stonks_cli.fetcher import PriceFetcher
 from stonks_cli.helpers import max_drawdown
@@ -81,11 +82,9 @@ def _fx_series(
     """Return a per-day rate series (currency -> base) for each currency."""
     fx: dict[str, pd.Series] = {}
     for cur in currencies:
-        direct, inverse = f"{cur}{base}=X", f"{base}{cur}=X"
-        if _has_data(close, direct):
-            fx[cur] = close[direct]
-        elif _has_data(close, inverse):
-            fx[cur] = 1.0 / close[inverse]
+        series = forex.rate_series(close, cur, base)
+        if series is not None:
+            fx[cur] = series
     return fx
 
 
@@ -114,8 +113,7 @@ def fetch_portfolio_history(
         {p.currency for p in positions} | {c.currency for c in portfolio.cash}
     )
     currencies = [c for c in currencies if c != base]
-    fx_symbols = [f"{c}{base}=X" for c in currencies]
-    fx_symbols += [f"{base}{c}=X" for c in currencies]
+    fx_symbols = forex.pair_symbols(currencies, base)
 
     close = download_close(
         symbols + fx_symbols,
@@ -151,7 +149,7 @@ def fetch_portfolio_history(
     if not included:
         raise ValueError("No price history for: " + ", ".join(skipped))
 
-    rate_now = {cur: float(series.dropna().iloc[-1]) for cur, series in fx.items()}
+    rate_now = {cur: forex.latest_rate(series) or 0.0 for cur, series in fx.items()}
     rate_now[base] = 1.0
     cost = sum(
         p.cost_basis() * rate_now[p.currency]

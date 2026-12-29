@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The portfolio history chart converts currencies quoted only against USD
+  (such as UAH) through USD, as the dashboard does, instead of leaving
+  them out.
 - `stonks doctor` checks crypto the way the dashboard prices it,
   CoinGecko and then Yahoo, instead of failing a coin only Yahoo prices.
 - A `BASE-USD` symbol without an asset type in the portfolio file is

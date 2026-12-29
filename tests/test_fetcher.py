@@ -805,6 +805,18 @@ class TestFetchForexRatesEmptySeries:
         assert "EUR" not in rates
         assert rates["GBP"] == pytest.approx(1.27)
 
+    @patch("stonks_cli.yahoo.yf.download")
+    def test_cross_legs_on_different_dates(self, mock_dl, fetcher: PriceFetcher):
+        idx = pd.to_datetime(["2026-03-10", "2026-03-11"])
+        cols = pd.MultiIndex.from_product([["Close"], ["UAHUSD=X", "USDEUR=X"]])
+        nan = float("nan")
+        mock_dl.return_value = pd.DataFrame(
+            [[0.025, nan], [nan, 0.8]], columns=cols, index=idx
+        )
+
+        rates = fetcher.fetch_forex_rates(["UAH"], base="EUR")
+        assert rates["UAH"] == pytest.approx(0.02)
+
 
 class TestIsTradingDay:
     _TZ = "America/New_York"

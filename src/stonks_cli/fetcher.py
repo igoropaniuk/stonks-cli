@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import pandas as pd  # type: ignore[import-untyped]
 
+from stonks_cli import forex
 from stonks_cli.exchanges import ExchangeSession, is_crypto_symbol
 from stonks_cli.market_session import Session
 from stonks_cli.quote import valid_price
@@ -362,56 +363,20 @@ class PriceFetcher:
         if not non_base:
             return rates
 
-        # Request direct and inverse pairs together so Yahoo answers in a
-        # single round-trip even when minor currencies are present.  The
-        # inverse symbols are cheap to add to the batch and ``dict.fromkeys``
-        # de-dupes if any direct ticker happens to equal an inverse one
-        # (it never does for distinct currencies, but the guard is free).
-        direct_syms = [f"{c}{base}=X" for c in non_base]
-        inverse_syms = [f"{base}{c}=X" for c in non_base]
-        # Third route for a non-USD base: cross through USD.  Minor
-        # currencies (UAH, ...) are always quoted against USD even when
-        # neither pair against the base exists or a request for it fails.
-        cross_syms: list[str] = []
-        if base != "USD":
-            cross_syms = [f"{c}USD=X" for c in non_base if c != "USD"]
-            cross_syms += [f"USD{base}=X", f"{base}USD=X"]
-        all_syms = list(dict.fromkeys(direct_syms + inverse_syms + cross_syms))
-
+        all_syms = forex.pair_symbols(non_base, base)
         close = download_close(
             all_syms, period="1d", description="forex", auto_adjust=False
         )
-        downloaded = (
-            _last_close_per_symbol(close, all_syms) if close is not None else {}
-        )
-
-        # Forex rates are always strictly positive in reality.
-        def positive(sym: str) -> float | None:
-            return valid_price(downloaded.get(sym))
-
-        usd_to_base: float | None = None
-        if base != "USD":
-            usd_to_base = positive(f"USD{base}=X")
-            if usd_to_base is None:
-                base_to_usd = positive(f"{base}USD=X")
-                usd_to_base = 1.0 / base_to_usd if base_to_usd else None
 
         unresolved: list[str] = []
         for currency in non_base:
-            direct_rate = positive(f"{currency}{base}=X")
-            if direct_rate is not None:
-                rates[currency] = direct_rate
+            rate = forex.spot_rate(close, currency, base) if close is not None else None
+            if rate is None:
+                unresolved.append(currency)
                 continue
-            inv_rate = positive(f"{base}{currency}=X")
-            if inv_rate is not None:
-                rates[currency] = 1.0 / inv_rate
-                continue
-            to_usd = positive(f"{currency}USD=X") if currency != "USD" else 1.0
-            if to_usd is not None and usd_to_base is not None:
-                rates[currency] = to_usd * usd_to_base
+            rates[currency] = rate
+            if close is not None and forex.is_cross(close, currency, base):
                 logger.info("Forex %s->%s resolved via USD cross rate", currency, base)
-                continue
-            unresolved.append(currency)
         if unresolved:
             logger.warning(
                 "No forex rate for %s -> %s from Yahoo; rows in these currencies "
