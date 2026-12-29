@@ -16,9 +16,9 @@ from textual.widgets import Footer, Label, Static
 from textual_plotext import PlotextPlot
 
 from stonks_cli import yahoo
-from stonks_cli.helpers import ThreadGuardMixin
-from stonks_cli.helpers import nice_yticks as _nice_yticks
+from stonks_cli.formatting import nice_yticks as _nice_yticks
 from stonks_cli.quote import valid_price
+from stonks_cli.tui_helpers import ThreadGuardMixin
 
 logger = logging.getLogger(__name__)
 

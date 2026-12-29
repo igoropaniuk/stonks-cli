@@ -17,7 +17,7 @@ from rich.text import Text
 
 from stonks_cli.bond_fetcher import BondQuote
 from stonks_cli.exchanges import exchange_label
-from stonks_cli.helpers import fmt_chg, fmt_price, fmt_qty
+from stonks_cli.formatting import fmt_chg, fmt_price, fmt_qty
 from stonks_cli.market import MarketSnapshot
 from stonks_cli.market_session import SESSION_BADGE, Session
 from stonks_cli.models import Portfolio, PortfolioTotals, portfolio_total

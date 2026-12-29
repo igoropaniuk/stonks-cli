@@ -1,16 +1,11 @@
-"""Unit tests for stonks_cli.helpers."""
+"""Unit tests for stonks_cli.formatting and stonks_cli.tui_helpers."""
 
 import pytest
 from textual.message_pump import NoActiveAppError
 
-from stonks_cli.helpers import (
-    ThreadGuardMixin,
-    fmt_chg,
-    fmt_price,
-    fmt_qty,
-    nice_yticks,
-)
+from stonks_cli.formatting import fmt_chg, fmt_price, fmt_qty, nice_yticks
 from stonks_cli.market_session import Session
+from stonks_cli.tui_helpers import ThreadGuardMixin
 
 # ---------------------------------------------------------------------------
 # nice_yticks

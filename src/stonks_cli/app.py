@@ -17,12 +17,12 @@ from textual.css.query import NoMatches
 from textual.widgets import Header, Label, Static
 
 from stonks_cli.actions import PortfolioActionsMixin
-from stonks_cli.helpers import ThreadGuardMixin
 from stonks_cli.holdings import classify_portfolios
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio, combined_portfolio_total
 from stonks_cli.news_fetcher import NewsFetcher, NewsItem
 from stonks_cli.storage import PortfolioStore
+from stonks_cli.tui_helpers import ThreadGuardMixin
 from stonks_cli.widgets import (
     FooterWithTotal,
     NewsFeedWidget,

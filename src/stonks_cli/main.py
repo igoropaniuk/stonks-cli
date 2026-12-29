@@ -11,7 +11,7 @@ import click
 
 from stonks_cli import __version__, portfolio_ops
 from stonks_cli.app import DEFAULT_REFRESH_INTERVAL, PortfolioApp
-from stonks_cli.helpers import fmt_qty
+from stonks_cli.formatting import fmt_qty
 from stonks_cli.log import setup_logging
 from stonks_cli.market import MarketSnapshot, build_market_snapshot
 from stonks_cli.models import Portfolio

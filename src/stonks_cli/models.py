@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from stonks_cli import asset_types
 from stonks_cli.bonds import BondInfo, accrued_interest, clean_value
+from stonks_cli.formatting import fmt_qty
 
 if TYPE_CHECKING:
     from stonks_cli.quote import Quote
@@ -53,11 +54,6 @@ def _assign(target: Any, **changes: Any) -> None:
     new = replace(target, **changes)
     for f in fields(target):
         setattr(target, f.name, getattr(new, f.name))
-
-
-def _fmt_qty(qty: int | float) -> str:
-    """Format a quantity for messages: ``100`` not ``100.0``, ``0.25`` as is."""
-    return str(int(qty)) if float(qty).is_integer() else str(qty)
 
 
 @dataclass
@@ -416,8 +412,8 @@ class Portfolio:
             raise ValueError(f"Position '{_key(symbol)}' not found in portfolio")
         if quantity > existing.quantity:
             raise ValueError(
-                f"Cannot remove {_fmt_qty(quantity)} shares of {existing.symbol}: "
-                f"only {_fmt_qty(existing.quantity)} held"
+                f"Cannot remove {fmt_qty(quantity)} shares of {existing.symbol}: "
+                f"only {fmt_qty(existing.quantity)} held"
             )
         if quantity == existing.quantity:
             self.positions.remove(existing)

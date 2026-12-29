@@ -9,8 +9,8 @@ from stonks_cli.app import PortfolioApp
 from stonks_cli.backtest import BacktestResult
 from stonks_cli.backtest_detail import BacktestScreen
 from stonks_cli.dto import BacktestConfig
-from stonks_cli.helpers import downsample
 from stonks_cli.models import Portfolio, Position
+from stonks_cli.stats import downsample
 from tests.helpers import make_app
 
 # ---------------------------------------------------------------------------

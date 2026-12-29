@@ -12,16 +12,16 @@ from textual_plotext import PlotextPlot
 
 from stonks_cli.backtest import BacktestResult, run_backtest
 from stonks_cli.dto import BacktestConfig
-from stonks_cli.helpers import (
+from stonks_cli.formatting import nice_yticks
+from stonks_cli.models import Portfolio
+from stonks_cli.stats import downsample
+from stonks_cli.tui_helpers import (
     DETAIL_SCREEN_CSS,
     SCROLL_BINDINGS,
     ScrollableScreenMixin,
     ThreadGuardMixin,
-    downsample,
     kv_row,
-    nice_yticks,
 )
-from stonks_cli.models import Portfolio
 
 logger = logging.getLogger(__name__)
 

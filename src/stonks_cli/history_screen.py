@@ -12,15 +12,7 @@ from textual.widgets import Footer, Label, LoadingIndicator
 from textual.worker import get_current_worker
 from textual_plotext import PlotextPlot
 
-from stonks_cli.helpers import (
-    DETAIL_SCREEN_CSS,
-    SCROLL_BINDINGS,
-    ScrollableScreenMixin,
-    ThreadGuardMixin,
-    downsample,
-    kv_row,
-    nice_yticks,
-)
+from stonks_cli.formatting import nice_yticks
 from stonks_cli.history import (
     DEFAULT_HISTORY_RANGE,
     HISTORY_RANGES,
@@ -28,6 +20,14 @@ from stonks_cli.history import (
     fetch_portfolio_history,
 )
 from stonks_cli.models import Portfolio
+from stonks_cli.stats import downsample
+from stonks_cli.tui_helpers import (
+    DETAIL_SCREEN_CSS,
+    SCROLL_BINDINGS,
+    ScrollableScreenMixin,
+    ThreadGuardMixin,
+    kv_row,
+)
 
 logger = logging.getLogger(__name__)
 

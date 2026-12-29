@@ -1,7 +1,6 @@
-"""Shared helpers and mixin classes for the stonks-cli TUI."""
+"""Textual-only building blocks shared by the dashboard's screens."""
 
 import logging
-import math
 from collections.abc import Callable
 from typing import Any
 
@@ -10,8 +9,6 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.message_pump import NoActiveAppError
 from textual.widget import Widget
 from textual.widgets import Static
-
-from stonks_cli.market_session import SESSION_BADGE
 
 logger = logging.getLogger(__name__)
 
@@ -24,62 +21,6 @@ def kv_row(container: Widget, label: str, value: str) -> None:
     container.mount(row)
     row.mount(Static(label, classes="kv-label"))
     row.mount(Static(value, classes="kv-value"))
-
-
-def nice_yticks(values: list[float], n: int = 6) -> tuple[list[float], list[str]]:
-    """Return (tick_values, tick_labels) with ~n rounded y-axis positions.
-
-    Picks the "nice" step (1/2/5/10 × magnitude) closest to the raw step,
-    so labels are always human-readable integers or short decimals.
-    """
-    if not values:
-        return [], []
-    if n < 2:
-        raise ValueError(f"n must be at least 2, got {n}")
-    lo, hi = min(values), max(values)
-    if lo >= hi:
-        v = round(lo, 2)
-        return [v], [str(v)]
-    raw_step = (hi - lo) / (n - 1)
-    magnitude = 10 ** math.floor(math.log10(raw_step))
-    step = min(
-        (f * magnitude for f in (1, 2, 5, 10)),
-        key=lambda s: abs(s - raw_step),
-    )
-    lo_tick = math.floor(lo / step) * step
-    hi_tick = math.ceil(hi / step) * step
-    ticks: list[float] = []
-    v = lo_tick
-    while v <= hi_tick + step * 1e-9:
-        ticks.append(round(v, 8))
-        v += step
-    if step >= 1:
-        labels = [str(int(t)) for t in ticks]
-    else:
-        decimals = max(0, -math.floor(math.log10(step)))
-        labels = [f"{t:.{decimals}f}" for t in ticks]
-    return ticks, labels
-
-
-def fmt_qty(qty: float) -> str:
-    """Format a position quantity, dropping the decimal point for whole numbers."""
-    return str(int(qty)) if float(qty).is_integer() else str(qty)
-
-
-def fmt_chg(pct: float | None) -> str:
-    """Format a pre-computed change percentage as a display string."""
-    if pct is None:
-        return "--"
-    sign = "+" if pct >= 0 else ""
-    return f"{sign}{pct:.2f}%"
-
-
-def fmt_price(last: float | None, session: str) -> str:
-    """Format the last-price cell with a session badge when applicable."""
-    if last is None:
-        return "N/A"
-    badge = SESSION_BADGE.get(session, "")
-    return f"{last:.2f} {badge}" if badge else f"{last:.2f}"
 
 
 # ---------------------------------------------------------------------------
@@ -196,32 +137,3 @@ class ThreadGuardMixin:
             )
             return False
         return True
-
-
-def max_drawdown(values: list[float]) -> float:
-    """Return maximum drawdown as a negative percentage."""
-    if len(values) < 2:
-        return 0.0
-    peak = values[0]
-    max_dd = 0.0
-    for v in values[1:]:
-        if v > peak:
-            peak = v
-        dd = (v - peak) / peak * 100 if peak > 0 else 0.0
-        if dd < max_dd:
-            max_dd = dd
-    return max_dd
-
-
-def downsample(
-    values: list[float], dates: list[str], max_points: int = 500
-) -> tuple[list[float], list[str]]:
-    """Reduce data to at most *max_points* evenly-spaced samples."""
-    n = len(values)
-    if n <= max_points:
-        return values, dates
-    step = max(1, n // max_points)
-    idx = list(range(0, n, step))
-    if idx[-1] != n - 1:
-        idx.append(n - 1)
-    return [values[i] for i in idx], [dates[i] for i in idx]

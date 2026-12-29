@@ -10,8 +10,8 @@ from typing import Any
 
 from stonks_cli import yahoo
 from stonks_cli.dto import BacktestConfig
-from stonks_cli.helpers import max_drawdown
 from stonks_cli.models import Portfolio
+from stonks_cli.stats import max_drawdown
 
 logger = logging.getLogger(__name__)
 
