@@ -122,6 +122,18 @@ class TestBondQuotes:
         quotes = fetch_quotes(["UST"], [BondQuotes(fetcher, {"UST": bond})])
         assert quotes["UST"] is quote
 
+    @pytest.mark.parametrize("bad", [0.0, float("inf"), float("nan")])
+    def test_unusable_price_drops_the_quote(self, bad):
+        """Regression: a manual price of .inf left a BondQuote without a
+        price, which the bond detail screen could not format."""
+        bond = BondInfo(maturity=date(2031, 9, 30), coupon=5.0)
+        fetcher = MagicMock()
+        fetcher.fetch_quotes.return_value = {
+            "UST": BondQuote(price=bad, source=BondSource.MANUAL)
+        }
+        quotes = fetch_quotes(["UST"], [BondQuotes(fetcher, {"UST": bond})])
+        assert "UST" not in quotes
+
 
 class TestZeroPricesInSnapshot:
     """Regression: a 0 price from CoinGecko or Yahoo was shown as the price,

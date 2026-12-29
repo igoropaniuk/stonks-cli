@@ -174,7 +174,11 @@ class PriceFetcher:
             series = close[symbol].dropna()
             if series.empty:
                 continue
-            price = float(series.iloc[-1])
+            price = valid_price(series.iloc[-1])
+            if price is None:
+                # A zero or broken close is no price: leave the symbol to
+                # the next tier instead of counting it as found.
+                continue
             last_bar_ts = series.index[-1]
             if last_bar_ts.tzinfo is None:
                 last_bar_ts = last_bar_ts.tz_localize("UTC")
