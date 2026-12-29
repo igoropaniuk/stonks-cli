@@ -11,8 +11,10 @@ from textual.widget import Widget
 from textual.widgets import Footer, Label, LoadingIndicator, Static
 from textual_plotext import PlotextPlot
 
+from stonks_cli import detail_rows
+from stonks_cli.detail_rows import fmt_return
 from stonks_cli.formatting import nice_yticks
-from stonks_cli.stock_detail import StockDetail, StockDetailFetcher, fmt_return
+from stonks_cli.stock_detail import StockDetail, StockDetailFetcher
 from stonks_cli.tui_helpers import (
     DETAIL_SCREEN_CSS,
     SCROLL_BINDINGS,
@@ -210,7 +212,7 @@ class StockDetailScreen(
 
     def _mount_summary(self, parent: Widget, d: StockDetail) -> None:
         parent.mount(Label("  Financial Summary", classes="section-title"))
-        items = d.summary_rows()
+        items = detail_rows.summary_rows(d.summary)
         mid = (len(items) + 1) // 2
         left_items = items[:mid]
         right_items = items[mid:]
@@ -372,12 +374,12 @@ class StockDetailScreen(
             col = Vertical(classes="stats-col")
             row.mount(col)
             col.mount(Static("[b]Valuation Measures[/b]"))
-            for label, value in d.valuation_rows():
+            for label, value in detail_rows.valuation_rows(d.valuation):
                 kv_row(col, label, value)
 
         if d.financials:
             col = Vertical(classes="stats-col")
             row.mount(col)
             col.mount(Static("[b]Financial Highlights[/b]"))
-            for label, value in d.financial_rows():
+            for label, value in detail_rows.financial_rows(d.financials):
                 kv_row(col, label, value)
