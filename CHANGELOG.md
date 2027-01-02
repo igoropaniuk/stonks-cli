@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-02
+
 ### Added
 
 - `stonks serve` shows the dashboard in a web browser (the `serve` extra:
@@ -586,7 +588,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renamed `show` command to `dashboard`
 
-[Unreleased]: https://github.com/igoropaniuk/stonks-cli/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/igoropaniuk/stonks-cli/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/igoropaniuk/stonks-cli/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/igoropaniuk/stonks-cli/compare/v0.6.4...v0.7.0
 [0.6.4]: https://github.com/igoropaniuk/stonks-cli/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/igoropaniuk/stonks-cli/compare/v0.6.2...v0.6.3
